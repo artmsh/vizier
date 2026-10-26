@@ -15,5 +15,7 @@
   (locking conn
     (try (f (game!))
          (catch java.io.IOException e
+           ;; Close it too: a forgotten but open socket keeps the game's only slot, and every reconnect is refused.
+           (some-> @conn ^java.net.Socket (:socket) .close)
            (reset! conn nil)
            (throw e)))))

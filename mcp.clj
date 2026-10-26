@@ -2,27 +2,14 @@
   "vizier as an MCP server over stdio: three tools, one JSON object per line."
   (:require [tuner :as t]
             [orders]
+            [hud]
+            [game :refer [with-game]]
             [cheshire.core :as json]
             [clojure.string :as str]))
 
 (def PROTOCOL "2025-06-18")
 
 (defn log [& xs] (binding [*out* *err*] (apply println "vizier:" xs)))
-
-;; One connection to the game, opened lazily and reopened if it dies.
-(def conn (atom nil))
-
-(defn game! []
-  (or @conn
-      (reset! conn (doto (t/connect) (as-> c (t/handshake! c))))))
-
-(defn with-game
-  "Only a dead socket forgets the connection; a Lua error is the tool's problem, not the wire's."
-  [f]
-  (try (f (game!))
-       (catch java.io.IOException e
-         (reset! conn nil)
-         (throw e))))
 
 (def status-lua
   "local p = Players[Game.GetLocalPlayer()]
@@ -60,7 +47,7 @@
               (str/join "\n" (map (fn [[i n]] (str i "\t" n)) (t/states! c))))))}])
 
 (def all-tools
-  (into tools (map (fn [tool] (update tool :run (fn [run] (fn [args] (with-game #(run % args)))))) orders/tools)))
+  (into tools (map (fn [tool] (update tool :run (fn [run] (fn [args] (with-game #(run % args))))))) (concat orders/tools hud/tools)))
 
 (def tool-by-name (into {} (map (juxt :name identity)) all-tools))
 
@@ -86,9 +73,13 @@
 
 (defn -main [& _]
   (log "starting")
+  (try (log "HUD at" (hud/serve! with-game))
+       (catch Exception e (log "HUD not started:" (.getMessage e))))
   (doseq [line (line-seq (java.io.BufferedReader. *in*))
           :when (not (str/blank? line))]
     (let [msg (json/parse-string line true)]
       (when-let [reply (handle msg)]
         (println (json/generate-string reply))
-        (flush)))))
+        (flush))))
+  ;; The HUD's server threads would outlive stdin and keep the game's only tuner socket.
+  (System/exit 0))

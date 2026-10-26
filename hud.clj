@@ -19,6 +19,9 @@
    :status     [:turn :year :leader :civ :gold :gold_net :income :expenses :science :culture :faith :tourism :cities :units :tiles]
    :cities     [:id :name :capital :pop :x :y :food :production :gold :science :culture :faith :growth_turns :housing :amenities :amenities_needed :districts :tiles]
    :production [:city_id :city :kind :item :progress :cost :turns :per_turn :queued]
+   :improvements [:x :y :city :improvement :resource :worked :pillaged :food :production :gold :science :culture :faith]
+   :great_people [:type :name :points :per_turn]
+   :strategic_resources [:type :name :x :y :owner :mine :city :quantity :improvement :pillaged]
    :units      [:id :type :name :x :y :hp :max_hp :moves :max_moves :level :class :combat :ranged :maintenance :charges :activity]
    :tiles      [:x :y :city :terrain :feature :resource :improvement :district :worked :pillaged :food :production :gold :science :culture :faith :appeal]
    :wonders    [:type :name :x :y :owner :mine]
@@ -38,10 +41,10 @@
     local function kind(h) for _, k in ipairs(KINDS) do local r = GameInfo[k[2]][h] if r then return k, r end end end
 
     local out
-    local function section(name) if out then print(table.concat(out, '\\n')) end out = {'@@' .. name} end
+    local function section(name) if out then print(table.concat(out, string.char(10))) end out = {'@@' .. name} end
     local function row(...) local t = {} for i = 1, select('#', ...) do local v = select(i, ...)
       if type(v) == 'table' then for _, x in ipairs(v) do t[#t + 1] = tostring(x) end else t[#t + 1] = tostring(v) end end
-      out[#out + 1] = table.concat(t, '\\t') end
+      out[#out + 1] = table.concat(t, string.char(9)) end
 
     -- The game keeps no gold ledger, so one is kept in this Lua state from the first read on.
     -- It survives until the state reloads (a game load); `since` says when it began.
@@ -66,20 +69,45 @@
       memo(GameInfo.Terrains), memo(GameInfo.Features), memo(GameInfo.Resources), memo(GameInfo.Improvements), memo(GameInfo.Districts)
     local cityName = {} for _, c in p:GetCities():Members() do cityName[c:GetID()] = Locale.Lookup(c:GetName()) end
     local vis, owned, tiles = PlayersVisibility[me], {}, 0
-    local wonders = {}
+    local resources = p:GetResources()
+    local wonders, improvements, strategics = {}, {}, {}
     section('tiles')
     for i = 0, Map.GetPlotCount() - 1 do local pl = Map.GetPlotByIndex(i) local o, f = pl:GetOwner(), pl:GetFeatureType()
+      local ri = pl:GetResourceType() local res = ri >= 0 and GameInfo.Resources[ri]
+      local resourceVisible = res and resources:IsResourceVisible(res.Hash)
       if o == me then local c = Cities.GetPlotPurchaseCity(pl) local cid = c and c:GetID()
         tiles = tiles + 1 if cid then owned[cid] = (owned[cid] or 0) + 1 end
-        row(pl:GetX(), pl:GetY(), cid and cityName[cid] or '', terrain(pl:GetTerrainType()), feature(f), resource(pl:GetResourceType()),
+        row(pl:GetX(), pl:GetY(), cid and cityName[cid] or '', terrain(pl:GetTerrainType()), feature(f), resourceVisible and resource(ri) or '',
           improvement(pl:GetImprovementType()), district(pl:GetDistrictType()), pl:GetWorkerCount() > 0, pl:IsImprovementPillaged(),
-          yields(pl, function(v) return v end), pl:GetAppeal()) end
+          yields(pl, function(v) return v end), pl:GetAppeal())
+        local imp = GameInfo.Improvements[pl:GetImprovementType()]
+        if imp and (imp.ImprovementType == 'IMPROVEMENT_MINE' or imp.ImprovementType == 'IMPROVEMENT_QUARRY') then
+          improvements[#improvements + 1] = { pl:GetX(), pl:GetY(), cid and cityName[cid] or '', improvement(imp.Index),
+            resourceVisible and resource(ri) or '', pl:GetWorkerCount() > 0, pl:IsImprovementPillaged(), yields(pl, r1) } end end
+      -- Raw plot resources include deposits the player has not unlocked yet.
+      if resourceVisible and res.ResourceClassType == 'RESOURCECLASS_STRATEGIC' and vis:IsRevealed(i) then
+        local c = Cities.GetPlotPurchaseCity(pl)
+        strategics[#strategics + 1] = { res.ResourceType, resource(ri), pl:GetX(), pl:GetY(),
+          o >= 0 and Locale.Lookup(PlayerConfigurations[o]:GetCivilizationShortDescription()) or '', o == me,
+          c and Locale.Lookup(c:GetName()) or '', pl:GetResourceCount(), improvement(pl:GetImprovementType()), pl:IsImprovementPillaged() } end
       if f >= 0 and GameInfo.Features[f].NaturalWonder and vis:IsRevealed(i) then
         wonders[#wonders + 1] = { GameInfo.Features[f].FeatureType, feature(f), pl:GetX(), pl:GetY(),
           o >= 0 and Locale.Lookup(PlayerConfigurations[o]:GetCivilizationShortDescription()) or '', o == me } end end
 
     section('wonders')
     for _, w in ipairs(wonders) do row(w) end
+
+    section('improvements')
+    for _, v in ipairs(improvements) do
+      row(v[1], v[2], v[3], v[4], v[5], v[6], v[7], v[8]) end
+
+    section('strategic_resources')
+    for _, v in ipairs(strategics) do row(v) end
+
+    section('great_people')
+    local gp = p:GetGreatPeoplePoints()
+    for cl in GameInfo.GreatPersonClasses() do
+      row(cl.GreatPersonClassType, Locale.Lookup(cl.Name), r1(gp:GetPointsTotal(cl.Index)), r1(gp:GetPointsPerTurn(cl.Index))) end
 
     section('status')
     local t, turn, cfg = p:GetTreasury(), Game.GetCurrentGameTurn(), PlayerConfigurations[me]
@@ -150,7 +178,9 @@
   [{:name "dashboard"
     :description (str "Read-only empire tables for the local player, tab-separated with a header row. table is one of "
                       (str/join ", " (map name (keys columns)))
-                      "; omit it for all. ledger logs gold changes only from the first read of this game session on. The same data is live at " URL)
+                      "; omit it for all. improvements lists owned mines and quarries; great_people gives points and points per turn by class; "
+                      "strategic_resources lists revealed deposits of resources visible to the player (including owned deposits). "
+                      "ledger logs gold changes only from the first read of this game session on. The same data is live at " URL)
     :inputSchema (schema/object {:table (schema/string {"enum" (mapv name (keys columns))})})
     :run (fn [c {:keys [table]}]
            (let [s (snapshot c)]

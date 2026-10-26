@@ -30,7 +30,7 @@ h1 small { color: var(--dim); font-weight: 400; letter-spacing: 0; text-transfor
 main { padding: 16px; display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 560px), 1fr)); }
 section { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; min-width: 0; }
 section.wide { grid-column: 1 / -1; }
-section > h2 { margin: 0; padding: 10px 12px; font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--dim); display: flex; gap: 12px; align-items: center; border-bottom: 1px solid var(--line); }
+section > h2 { margin: 0; padding: 10px 12px; font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--dim); display: flex; flex-wrap: wrap; gap: 12px; align-items: center; border-bottom: 1px solid var(--line); }
 section > h2 .n { color: var(--ink); }
 section > h2 .tools { margin-left: auto; display: flex; gap: 8px; text-transform: none; letter-spacing: 0; }
 input, select { background: var(--bg); color: var(--ink); border: 1px solid var(--line); border-radius: 4px; padding: 3px 6px; font: inherit; }
@@ -64,6 +64,14 @@ tfoot td { color: var(--dim); font-weight: 600; border-bottom: 0; }
 <main>
   <section class="wide"><h2>Cities <span class="n" id="n-cities"></span></h2><div class="scroll" id="cities"></div></section>
   <section><h2>Production <span class="n" id="n-production"></span></h2><div class="scroll" id="production"></div></section>
+  <section><h2>Mines &amp; Quarries <span class="n" id="n-improvements"></span></h2>
+    <div class="scroll" id="improvements"></div><div class="note">Owned improvements. Production is the tile yield; only worked tiles contribute to city production.</div>
+  </section>
+  <section><h2>Great Person points <span class="n" id="n-great-people"></span></h2><div class="scroll" id="great-people"></div></section>
+  <section><h2>Strategic resources <span class="n" id="n-strategic-resources"></span>
+    <span class="tools"><select id="resource-owner" aria-label="Filter strategic resources by ownership"><option value="">All discovered</option><option value="owned">Owned</option><option value="unclaimed">Unclaimed</option><option value="other">Other civilizations</option></select></span></h2>
+    <div class="scroll" id="strategic-resources"></div><div class="note">Discovered deposits include owned tiles. Only revealed plots and resources visible to your civilization are listed; quantity is the deposit size.</div>
+  </section>
   <section><h2>Gold <span class="n" id="n-gold"></span></h2>
     <div class="split"><div id="expenses"></div><div><div class="scroll" id="ledger"></div><div class="note" id="ledger-note"></div></div></div>
   </section>
@@ -81,7 +89,7 @@ const signed = v => `<span class="${v < 0 ? "neg" : "pos"}">${v > 0 ? "+" : ""}$
 const sortState = {};
 
 // cols: [key, label, opts] — opts.num right-aligns, opts.html(row) renders, opts.sum totals in a footer
-function table(id, rows, cols, foot) {
+function table(id, rows, cols, foot, empty = "None.") {
   const st = sortState[id], opt = Object.fromEntries(cols.map(([k, , o = {}]) => [k, o]));
   if (st) {
     rows = [...rows].sort((a, b) => {
@@ -101,7 +109,7 @@ function table(id, rows, cols, foot) {
   }).join("") + "</tr></tfoot>" : "";
   const el = $(id);
   const top = el.scrollTop;
-  el.innerHTML = rows.length ? `<table><thead><tr>${head}</tr></thead><tbody>${body}</tbody>${tf}</table>` : `<div class="note">None.</div>`;
+  el.innerHTML = rows.length ? `<table><thead><tr>${head}</tr></thead><tbody>${body}</tbody>${tf}</table>` : `<div class="note">${esc(empty)}</div>`;
   el.scrollTop = top;
   el.querySelectorAll("th").forEach(th => th.onclick = () => {
     const k = th.dataset.k, cur = sortState[id];
@@ -114,6 +122,8 @@ const num = { num: true }, n = { num: true, sum: true };
 const tint = (v, color) => `<span style="color:var(--${color})">${fmt(v)}</span>`;
 const yld = (k, color, blankZero) => [k, k[0].toUpperCase() + k.slice(1, 4), { ...n, html: r => blankZero && !r[k] ? "" : tint(r[k], color) }];
 const plot = ["x", "Plot", { num: true, html: r => `${r.x},${r.y}` }];
+const improvement = ["improvement", "Improvement", { html: r => `${esc(r.improvement) || '<span class="muted">none</span>'}${r.pillaged ? ' <span class="neg">pillaged</span>' : ""}` }];
+const worked = ["worked", "Worked", { html: r => r.worked ? "●" : '<span class="muted">no</span>' }];
 
 let data = null, okAt = 0, lastText = "";
 
@@ -147,6 +157,20 @@ function render() {
     ["pct", "Progress", { num: true, html: r => `<div class="bar"><i style="width:${(r.pct * 100).toFixed(1)}%"></i><em>${fmt(r.progress)} / ${fmt(r.cost)}</em></div>` }],
     ["per_turn", "Prod/t", n], ["turns", "Turns", num], ["queued", "Queue", num],
   ], true);
+
+  const improvements = data.improvements || [], gp = data.great_people || [];
+  $("n-improvements").textContent = `${improvements.length} owned · ${improvements.filter(r => r.worked).length} worked`;
+  table("improvements", improvements, [
+    ["city", "City"], improvement, ["resource", "Resource"], plot, worked,
+    ["production", "Tile prod", { ...n, html: r => tint(r.production, "prod") }],
+  ], true, "No owned mines or quarries.");
+
+  $("n-great-people").textContent = `${fmt(Math.round(gp.reduce((a, r) => a + r.per_turn, 0) * 10) / 10)}/turn`;
+  table("great-people", gp, [
+    ["name", "Class"], ["points", "Current points", n], ["per_turn", "Points/t", { ...n, html: r => tint(r.per_turn, "cul") }],
+  ], true, "No Great Person classes available.");
+
+  renderResources();
 
   const exp = data.expenses.filter(r => r.gold);
   $("n-gold").innerHTML = `${fmt(s.income)} in · ${fmt(s.expenses)} out · ${signed(s.gold_net)}/turn`;
@@ -187,6 +211,18 @@ function render() {
   renderTiles();
 }
 
+function renderResources() {
+  if (!data) return;
+  const all = data.strategic_resources || [], owner = $("resource-owner").value;
+  const rows = all.filter(r => !owner || (owner === "owned" ? r.mine : owner === "unclaimed" ? !r.owner : !r.mine && !!r.owner));
+  $("n-strategic-resources").textContent = `${all.filter(r => r.mine).length} owned · ${all.length} discovered`;
+  table("strategic-resources", rows, [
+    ["name", "Resource"],
+    ["owner", "Owner", { html: r => r.mine ? '<span class="chip">ours</span>' : esc(r.owner) || '<span class="muted">unclaimed</span>' }],
+    ["city", "City"], plot, ["quantity", "Quantity", num], improvement,
+  ], false, all.length ? "No deposits match this ownership filter." : "No strategic resource deposits discovered.");
+}
+
 // The tile filter re-renders only this table.
 function renderTiles() {
   if (!data) return;
@@ -202,7 +238,7 @@ function renderTiles() {
   $("n-tiles").textContent = tiles.length === data.tiles.length ? tiles.length : `${tiles.length} of ${data.tiles.length}`;
   table("tiles", tiles, [
     plot, ["city", "City"], ["terrain", "Terrain"], ["feature", "Feature"],
-    ["resource", "Resource"], ["improvement", "Improvement", { html: r => `${esc(r.improvement)}${r.pillaged ? ' <span class="neg">pillaged</span>' : ""}` }],
+    ["resource", "Resource"], improvement,
     ["district", "District"], ["worked", "Worked", { html: r => r.worked ? "●" : "" }],
     yld("food", "food", true), yld("production", "prod", true), yld("gold", "gold", true),
     yld("science", "sci", true), yld("culture", "cul", true), yld("faith", "faith", true),
@@ -212,6 +248,7 @@ function renderTiles() {
 
 $("tile-city").onchange = renderTiles;
 $("tile-q").oninput = renderTiles;
+$("resource-owner").onchange = renderResources;
 
 let timer;
 async function poll() {

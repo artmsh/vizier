@@ -67,28 +67,32 @@
 (defn states!
   "Ask for the Lua states. Returns {name index}. Indices shift as screens load, so ask every time."
   [c]
-  (send! c TAG_HANDSHAKE "LSQ:")
-  (into (sorted-map)
-        (map (fn [[i n]] [n (Long/parseLong i)]))
-        (partition 2 (fields (:raw (recv-tag! c TAG_HANDSHAKE))))))
+  (locking c
+    (send! c TAG_HANDSHAKE "LSQ:")
+    (into (sorted-map)
+          (map (fn [[i n]] [n (Long/parseLong i)]))
+          (partition 2 (fields (:raw (recv-tag! c TAG_HANDSHAKE)))))))
 
 (defn handshake! [c]
-  (send! c TAG_HANDSHAKE "APP:")
-  {:app (fields (:raw (recv-tag! c TAG_HANDSHAKE))) :states (states! c)})
+  (locking c
+    (send! c TAG_HANDSHAKE "APP:")
+    {:app (fields (:raw (recv-tag! c TAG_HANDSHAKE))) :states (states! c)}))
 
 (defn run!
-  "Run `code` in the Lua state named `state`. Collects print() output until the game's ack."
+  "Run `code` in the Lua state named `state`. Collects print() output until the game's ack.
+   One request and its reply hold the connection, so threads sharing it never interleave frames."
   [c state code]
-  (let [idx (or (get (states! c) state)
-                (throw (ex-info (str "no Lua state " state) {:state state :states (keys (states! c))})))]
-    (send! c TAG_COMMAND (str "CMD:" idx ":" code))
-    (loop [out []]
-      (let [{:keys [tag raw]} (recv! c)]
-        (cond
-          (= tag TAG_OUTPUT)                                ; "O\0<state>: <text>\0"
-          (let [text (second (fields raw))]
-            (recur (conj out (subs text (+ 2 (.indexOf ^String text ": "))))))
-          (= tag TAG_COMMAND)                               ; "\0" on success, "ERR:...\0" on failure
-          (let [msg (String. raw 0 (max 0 (dec (count raw))) "UTF-8")]
-            (if (str/starts-with? msg "ERR:") {:out out :error (subs msg 4)} {:out out}))
-          :else (recur out))))))
+  (locking c
+    (let [idx (or (get (states! c) state)
+                  (throw (ex-info (str "no Lua state " state) {:state state :states (keys (states! c))})))]
+      (send! c TAG_COMMAND (str "CMD:" idx ":" code))
+      (loop [out []]
+        (let [{:keys [tag raw]} (recv! c)]
+          (cond
+            (= tag TAG_OUTPUT)                                ; "O\0<state>: <text>\0"
+            (let [text (second (fields raw))]
+              (recur (conj out (subs text (+ 2 (.indexOf ^String text ": "))))))
+            (= tag TAG_COMMAND)                               ; "\0" on success, "ERR:...\0" on failure
+            (let [msg (String. raw 0 (max 0 (dec (count raw))) "UTF-8")]
+              (if (str/starts-with? msg "ERR:") {:out out :error (subs msg 4)} {:out out}))
+            :else (recur out)))))))

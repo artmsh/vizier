@@ -82,12 +82,10 @@ const sortState = {};
 
 // cols: [key, label, opts] — opts.num right-aligns, opts.html(row) renders, opts.sum totals in a footer
 function table(id, rows, cols, foot) {
-  const st = sortState[id];
+  const st = sortState[id], opt = Object.fromEntries(cols.map(([k, , o = {}]) => [k, o]));
   if (st) {
-    const col = cols.find(c => c[0] === st.key);
-    const key = col?.[2]?.sortBy || st.key;
     rows = [...rows].sort((a, b) => {
-      const x = a[key], y = b[key];
+      const x = a[st.key], y = b[st.key];
       return (typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y))) * st.dir;
     });
   }
@@ -107,24 +105,26 @@ function table(id, rows, cols, foot) {
   el.scrollTop = top;
   el.querySelectorAll("th").forEach(th => th.onclick = () => {
     const k = th.dataset.k, cur = sortState[id];
-    sortState[id] = { key: k, dir: cur?.key === k ? -cur.dir : (cols.find(c => c[0] === k)?.[2]?.num ? -1 : 1) };
-    render();
+    sortState[id] = { key: k, dir: cur?.key === k ? -cur.dir : (opt[k].num ? -1 : 1) };
+    id === "tiles" ? renderTiles() : render();
   });
 }
 
-const n = { num: true, sum: true };
-const yld = (k, color) => [k, k[0].toUpperCase() + k.slice(1, 4), { ...n, html: r => `<span style="color:var(--${color})">${fmt(r[k])}</span>` }];
+const num = { num: true }, n = { num: true, sum: true };
+const tint = (v, color) => `<span style="color:var(--${color})">${fmt(v)}</span>`;
+const yld = (k, color, blankZero) => [k, k[0].toUpperCase() + k.slice(1, 4), { ...n, html: r => blankZero && !r[k] ? "" : tint(r[k], color) }];
+const plot = ["x", "Plot", { num: true, html: r => `${r.x},${r.y}` }];
 
-let data = null, okAt = 0;
+let data = null, okAt = 0, lastText = "";
 
 function render() {
   if (!data) return;
-  const s = data.status;
+  const s = data.status[0];
   $("who").textContent = `${s.leader} of ${s.civ} · Turn ${s.turn} · ${s.year}`;
   $("kpis").innerHTML = [
-    [`<span style="color:var(--gold)">${fmt(s.gold)}</span>`, `gold (${s.gold_net >= 0 ? "+" : ""}${fmt(s.gold_net)}/t)`],
-    [`<span style="color:var(--sci)">${fmt(s.science)}</span>`, "science"],
-    [`<span style="color:var(--cul)">${fmt(s.culture)}</span>`, "culture"],
+    [tint(s.gold, "gold"), `gold (${signed(s.gold_net)}/t)`],
+    [tint(s.science, "sci"), "science"],
+    [tint(s.culture, "cul"), "culture"],
     [fmt(s.faith), "faith"], [fmt(s.tourism), "tourism"],
     [s.cities, "cities"], [s.units, "units"], [s.tiles, "tiles"],
   ].map(([v, l]) => `<div class="kpi"><b>${v}</b><span>${l}</span></div>`).join("");
@@ -134,7 +134,7 @@ function render() {
   table("cities", data.cities, [
     ["name", "City", { html: name }], ["pop", "Pop", n],
     yld("food", "food"), yld("production", "prod"), yld("gold", "gold"), yld("science", "sci"), yld("culture", "cul"), yld("faith", "faith"),
-    ["growth_turns", "Grows in", { num: true }],
+    ["growth_turns", "Grows in", num],
     ["housing", "Housing", { num: true, html: r => `<span class="${r.pop >= r.housing ? "neg" : ""}">${fmt(r.pop)}/${fmt(r.housing)}</span>` }],
     ["amenities", "Amenities", { num: true, html: r => `<span class="${r.amenities < r.amenities_needed ? "neg" : ""}">${r.amenities}/${r.amenities_needed}</span>` }],
     ["districts", "Districts", n], ["tiles", "Tiles", n],
@@ -145,20 +145,21 @@ function render() {
     ["city", "City"],
     ["item", "Item", { html: r => `${esc(r.item)} <span class="muted">${esc(r.kind)}</span>` }],
     ["pct", "Progress", { num: true, html: r => `<div class="bar"><i style="width:${(r.pct * 100).toFixed(1)}%"></i><em>${fmt(r.progress)} / ${fmt(r.cost)}</em></div>` }],
-    ["per_turn", "Prod/t", n], ["turns", "Turns", { num: true }], ["queued", "Queue", { num: true }],
+    ["per_turn", "Prod/t", n], ["turns", "Turns", num], ["queued", "Queue", num],
   ], true);
 
   const exp = data.expenses.filter(r => r.gold);
   $("n-gold").innerHTML = `${fmt(s.income)} in · ${fmt(s.expenses)} out · ${signed(s.gold_net)}/turn`;
   table("expenses", exp, [["category", "Maintenance"], ["gold", "Gold/t", n]], true);
   const L = data.ledger;
-  table("ledger", [...L.rows].reverse(), [
-    ["turn", "Turn", { num: true }], ["delta", "Δ gold", { num: true, html: r => signed(r.delta) }],
-    ["balance", "Balance", { num: true }],
+  table("ledger", [...L].reverse(), [
+    ["turn", "Turn", num], ["delta", "Δ gold", { num: true, html: r => signed(r.delta) }],
+    ["balance", "Balance", num],
     ["cause", "Cause", { html: r => r.cause === "purchase" ? `<span class="chip">bought</span> ${esc(r.item)} <span class="muted">${esc(r.city)}</span>` : esc(r.cause) }],
   ]);
-  const spent = L.rows.filter(r => r.delta < 0).reduce((a, r) => a - r.delta, 0);
-  $("ledger-note").textContent = `Logged since turn ${L.since}: ${fmt(Math.round(spent))} gold spent in ${L.rows.filter(r => r.delta < 0).length} transactions. Civ VI keeps no history, so this log starts the first time Vizier runs in this game session.`;
+  const spends = L.filter(r => r.delta < 0), spent = spends.reduce((a, r) => a - r.delta, 0);
+  $("ledger-note").textContent = (L.length ? `Logged since turn ${L[0].since}: ${fmt(Math.round(spent))} gold spent in ${spends.length} transactions. ` : "No gold changes logged yet. ") +
+    "Civ VI keeps no history, so this log starts the first time Vizier reads this game session.";
 
   $("n-units").textContent = data.units.length;
   table("units", data.units, [
@@ -166,10 +167,10 @@ function render() {
     ["hp", "HP", { num: true, html: r => `<span class="${r.hp < r.max_hp ? "neg" : ""}">${r.hp}</span>` }],
     ["moves", "Moves", { num: true, html: r => `${r.moves}/${r.max_moves}` }],
     ["combat", "Str", { num: true, html: r => r.ranged ? `${r.combat}/${r.ranged}` : (r.combat || "") }],
-    ["level", "Lvl", { num: true }], ["charges", "Charges", { num: true, html: r => r.charges || "" }],
+    ["level", "Lvl", num], ["charges", "Charges", { num: true, html: r => r.charges || "" }],
     ["maintenance", "Gold/t", n],
     ["activity", "Activity", { html: r => `<span class="muted">${esc(r.activity.toLowerCase())}</span>` }],
-    ["x", "Plot", { num: true, html: r => `${r.x},${r.y}` }],
+    plot,
   ], true);
 
   const w = Object.values(data.wonders.reduce((m, r) => {
@@ -180,9 +181,15 @@ function render() {
   table("wonders", w, [
     ["name", "Wonder", { html: r => `${esc(r.name)}${r.mine ? ' <span class="chip">ours</span>' : ""}` }],
     ["owner", "Owner", { html: r => r.owner ? esc(r.owner) : '<span class="muted">unclaimed</span>' }],
-    ["tiles", "Tiles seen", { num: true }], ["x", "Plot", { num: true, html: r => `${r.x},${r.y}` }],
+    ["tiles", "Tiles seen", num], plot,
   ]);
 
+  renderTiles();
+}
+
+// The tile filter re-renders only this table.
+function renderTiles() {
+  if (!data) return;
   const sel = $("tile-city"), cities = [...new Set(data.tiles.map(t => t.city))].sort();
   if (sel.options.length - 1 !== cities.length) {
     const v = sel.value;
@@ -193,33 +200,40 @@ function render() {
   const tiles = data.tiles.filter(t => (!sel.value || t.city === sel.value) &&
     (!q || [t.terrain, t.feature, t.resource, t.improvement, t.district].join(" ").toLowerCase().includes(q)));
   $("n-tiles").textContent = tiles.length === data.tiles.length ? tiles.length : `${tiles.length} of ${data.tiles.length}`;
-  const ty = (k, color) => [k, k[0].toUpperCase() + k.slice(1, 4), { ...n, html: r => r[k] ? `<span style="color:var(--${color})">${fmt(r[k])}</span>` : "" }];
   table("tiles", tiles, [
-    ["x", "Plot", { num: true, html: r => `${r.x},${r.y}` }], ["city", "City"], ["terrain", "Terrain"], ["feature", "Feature"],
+    plot, ["city", "City"], ["terrain", "Terrain"], ["feature", "Feature"],
     ["resource", "Resource"], ["improvement", "Improvement", { html: r => `${esc(r.improvement)}${r.pillaged ? ' <span class="neg">pillaged</span>' : ""}` }],
     ["district", "District"], ["worked", "Worked", { html: r => r.worked ? "●" : "" }],
-    ty("food", "food"), ty("production", "prod"), ty("gold", "gold"), ty("science", "sci"), ty("culture", "cul"), ty("faith", "faith"),
-    ["appeal", "Appeal", { num: true }],
+    yld("food", "food", true), yld("production", "prod", true), yld("gold", "gold", true),
+    yld("science", "sci", true), yld("culture", "cul", true), yld("faith", "faith", true),
+    ["appeal", "Appeal", num],
   ], true);
 }
 
-$("tile-city").onchange = render;
-$("tile-q").oninput = render;
+$("tile-city").onchange = renderTiles;
+$("tile-q").oninput = renderTiles;
 
+let timer;
 async function poll() {
+  clearTimeout(timer);
+  if (document.hidden) return;                    // resumed by visibilitychange
   try {
     const r = await fetch("data.json", { cache: "no-store" });
-    const j = await r.json();
-    if (!r.ok) throw new Error(j.error || r.status);
-    data = j; okAt = Date.now();
+    const text = await r.text();
+    let j; try { j = JSON.parse(text); } catch { j = { error: text.slice(0, 200) }; }
+    if (!r.ok) throw new Error(`${r.status === 503 ? "Game unreachable" : "Read failed"}: ${j.error || r.status}`);
+    okAt = Date.now();
+    const { ms, ...rest } = j, same = JSON.stringify(rest) === lastText;
+    lastText = JSON.stringify(rest); data = j;
     $("err").style.display = "none";
-    render();
+    if (!same) render();
   } catch (e) {
-    $("err").textContent = `Game unreachable: ${e.message}`;
+    $("err").textContent = e.message;
     $("err").style.display = "block";
   }
-  setTimeout(poll, 5000);
+  timer = setTimeout(poll, 5000);
 }
+document.addEventListener("visibilitychange", poll);
 setInterval(() => {
   const age = okAt ? Math.round((Date.now() - okAt) / 1000) : null;
   $("dot").classList.toggle("stale", age === null || age > 15);

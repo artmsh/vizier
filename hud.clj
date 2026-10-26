@@ -1,6 +1,7 @@
 (ns hud
-  "The cockpit: read-only snapshots of the local player's empire, as MCP tools and as a live page.
-  Every query prints one tab-separated row per record; Civ's Lua has no JSON encoder."
+  "The cockpit: read-only snapshots of the local player's empire, as an MCP tool and as a live page.
+  One Lua chunk reads every table in a single round trip and a single map scan. Civ's Lua has no
+  JSON encoder, so each table comes back as one print: an @@name line, then tab-separated rows."
   (:require [orders :refer [lua!]]
             [game]
             [cheshire.core :as json]
@@ -9,158 +10,180 @@
             [org.httpkit.server :as http]))
 
 (def PORT (or (some-> (System/getenv "VIZIER_HUD_PORT") parse-long) 4330)) ; Civ itself listens on 4319
+(def URL (str "http://127.0.0.1:" PORT "/"))
 
-(def P "local me = Game.GetLocalPlayer() local p = Players[me]
-  local function nm(t, i) local r = i ~= nil and i >= 0 and t[i] return r and Locale.Lookup(r.Name) or '' end
-  local function r1(x) return math.floor(x * 10 + 0.5) / 10 end ")
+(def columns
+  "Table -> its columns, in the order the Lua below emits them."
+  (array-map
+   :status     [:turn :year :leader :civ :gold :gold_net :income :expenses :science :culture :faith :tourism :cities :units :tiles]
+   :cities     [:id :name :capital :pop :x :y :food :production :gold :science :culture :faith :growth_turns :housing :amenities :amenities_needed :districts :tiles]
+   :production [:city_id :city :kind :item :progress :cost :turns :per_turn :queued]
+   :units      [:id :type :name :x :y :hp :max_hp :moves :max_moves :level :class :combat :ranged :maintenance :charges :activity]
+   :tiles      [:x :y :city :terrain :feature :resource :improvement :district :worked :pillaged :food :production :gold :science :culture :faith :appeal]
+   :wonders    [:type :name :x :y :owner :mine]
+   :expenses   [:category :gold]
+   :ledger     [:seq :since :turn :delta :balance :cause :item :city]))
 
-(def queries
-  "table -> [columns lua]. Column names ending in ? are booleans, the rest numbers where they parse."
-  {:status
-   [[:turn :year :leader :civ :gold :gold_net :income :expenses :science :culture :faith :tourism :cities :units :tiles]
-    "local t = p:GetTreasury() local turn = Game.GetCurrentGameTurn() local cfg = PlayerConfigurations[me]
-     local tiles = 0 for i = 0, Map.GetPlotCount() - 1 do if Map.GetPlotByIndex(i):GetOwner() == me then tiles = tiles + 1 end end
-     print(turn, Calendar.MakeYearStr(turn), Locale.Lookup(cfg:GetLeaderName()), Locale.Lookup(cfg:GetCivilizationShortDescription()),
-       math.floor(t:GetGoldBalance()), r1(t:GetGoldYield() - t:GetTotalMaintenance()), r1(t:GetGoldYield()), r1(t:GetTotalMaintenance()),
-       r1(p:GetTechs():GetScienceYield()), r1(p:GetCulture():GetCultureYield()), math.floor(p:GetReligion():GetFaithBalance()),
-       r1(p:GetStats():GetTourism()), p:GetCities():GetCount(), p:GetUnits():GetCount(), tiles)"]
+(def snapshot-lua
+  (str orders/P
+   "local me = p:GetID()
+    local function r1(x) return math.floor(x * 10 + 0.5) / 10 end
+    local function memo(t) local m = {} return function(i)
+      if i == nil or i < 0 then return '' end
+      local v = m[i] if v == nil then local r = t[i] v = r and Locale.Lookup(r.Name) or '' m[i] = v end return v end end
+    local Y = {} for i, k in ipairs({'YIELD_FOOD', 'YIELD_PRODUCTION', 'YIELD_GOLD', 'YIELD_SCIENCE', 'YIELD_CULTURE', 'YIELD_FAITH'}) do Y[i] = GameInfo.Yields[k].Index end
+    local function yields(o, f) local t = {} for i = 1, 6 do t[i] = f(o:GetYield(Y[i])) end return t end
+    local KINDS = {{'building', 'Buildings', 'Building'}, {'district', 'Districts', 'District'}, {'unit', 'Units', 'Unit'}, {'project', 'Projects', 'Project'}}
+    local function kind(h) for _, k in ipairs(KINDS) do local r = GameInfo[k[2]][h] if r then return k, r end end end
 
-   :cities
-   [[:id :name :capital? :pop :x :y :food :production :gold :science :culture :faith :growth_turns :housing :amenities :amenities_needed :districts :tiles]
-    "local owned = {} for i = 0, Map.GetPlotCount() - 1 do local pl = Map.GetPlotByIndex(i)
-       if pl:GetOwner() == me then local c = Cities.GetPlotPurchaseCity(pl) if c then owned[c:GetID()] = (owned[c:GetID()] or 0) + 1 end end end
-     for _, c in p:GetCities():Members() do local g = c:GetGrowth() local y = function(k) return r1(c:GetYield(YieldTypes[k])) end
-       print(c:GetID(), Locale.Lookup(c:GetName()), c:IsCapital(), c:GetPopulation(), c:GetX(), c:GetY(),
-         y('FOOD'), y('PRODUCTION'), y('GOLD'), y('SCIENCE'), y('CULTURE'), y('FAITH'),
-         g:GetTurnsUntilGrowth(), r1(g:GetHousing()), g:GetAmenities(), g:GetAmenitiesNeeded(),
-         c:GetDistricts():GetNumDistricts(), owned[c:GetID()] or 0) end"]
+    local out
+    local function section(name) if out then print(table.concat(out, '\\n')) end out = {'@@' .. name} end
+    local function row(...) local t = {} for i = 1, select('#', ...) do local v = select(i, ...)
+      if type(v) == 'table' then for _, x in ipairs(v) do t[#t + 1] = tostring(x) end else t[#t + 1] = tostring(v) end end
+      out[#out + 1] = table.concat(t, '\\t') end
 
-   :production
-   [[:city_id :city :kind :item :progress :cost :turns :per_turn :queued]
-    "for _, c in p:GetCities():Members() do local q = c:GetBuildQueue() local h = q:GetCurrentProductionTypeHash()
-       local kind, item, prog, cost, turns = '', 'Nothing', 0, 0, 0
-       local b, d, u, j = GameInfo.Buildings[h], GameInfo.Districts[h], GameInfo.Units[h], GameInfo.Projects[h]
-       if b then kind, item, prog, cost, turns = 'building', Locale.Lookup(b.Name), q:GetBuildingProgress(b.Index), q:GetBuildingCost(b.Index), q:GetTurnsLeft(b.BuildingType)
-       elseif d then kind, item, prog, cost, turns = 'district', Locale.Lookup(d.Name), q:GetDistrictProgress(d.Index), q:GetDistrictCost(d.Index), q:GetTurnsLeft(d.DistrictType)
-       elseif u then local f = q:GetCurrentProductionTypeModifier()
-         cost = (f == MilitaryFormationTypes.CORPS_FORMATION and q:GetUnitCorpsCost(u.Index)) or (f == MilitaryFormationTypes.ARMY_FORMATION and q:GetUnitArmyCost(u.Index)) or q:GetUnitCost(u.Index)
-         kind, item, prog, turns = 'unit', Locale.Lookup(u.Name), q:GetUnitProgress(u.Index), q:GetTurnsLeft(u.UnitType)
-       elseif j then kind, item, prog, cost, turns = 'project', Locale.Lookup(j.Name), q:GetProjectProgress(j.Index), q:GetProjectCost(j.Index), q:GetTurnsLeft(j.ProjectType) end
-       print(c:GetID(), Locale.Lookup(c:GetName()), kind, item, r1(prog), r1(cost), turns, r1(q:GetProductionYield()), q:GetSize()) end"]
+    -- The game keeps no gold ledger, so one is kept in this Lua state from the first read on.
+    -- It survives until the state reloads (a game load); `since` says when it began.
+    if not VIZIER_LEDGER then
+      VIZIER_LEDGER = { since = Game.GetCurrentGameTurn(), last = p:GetTreasury():GetGoldBalance(), rows = {} }
+      local L = VIZIER_LEDGER
+      Events.TreasuryChanged.Add(function(pl) if pl ~= me then return end
+        local bal = Players[me]:GetTreasury():GetGoldBalance() local d = bal - L.last L.last = bal
+        if math.abs(d) < 0.01 then return end
+        local r = { turn = Game.GetCurrentGameTurn(), delta = d, balance = bal, cause = d < 0 and 'spend' or 'income' }
+        if L.pending then r.cause, r.item, r.city = 'purchase', L.pending.item, L.pending.city L.pending = nil end
+        table.insert(L.rows, r) end)
+      Events.CityMadePurchase.Add(function(owner, cityID, x, y, ptype, otype) if owner ~= me then return end
+        local c = Players[me]:GetCities():FindID(cityID) local _, it = kind(otype)
+        local pend = { item = it and Locale.Lookup(it.Name) or tostring(otype), city = c and Locale.Lookup(c:GetName()) or '' }
+        local last = L.rows[#L.rows]
+        if last and last.cause == 'spend' and last.turn == Game.GetCurrentGameTurn() then last.cause, last.item, last.city = 'purchase', pend.item, pend.city
+        else L.pending = pend end end)
+    end
 
-   :units
-   [[:id :type :name :x :y :hp :max_hp :moves :max_moves :level :class :combat :ranged :maintenance :charges :activity]
-    "local acts = {} for k, v in pairs(ActivityTypes) do acts[v] = k:gsub('^ACTIVITY_', '') end
-     local disc = p:GetTreasury():GetMaintDiscountPerUnit()
-     for _, u in p:GetUnits():Members() do local d = GameInfo.Units[u:GetUnitType()]
-       print(u:GetID(), d.UnitType, Locale.Lookup(u:GetName()), u:GetX(), u:GetY(), u:GetMaxDamage() - u:GetDamage(), u:GetMaxDamage(),
-         u:GetMovesRemaining(), u:GetMaxMoves(), u:GetExperience():GetLevel(), (d.FormationClass:gsub('^FORMATION_CLASS_', '')),
-         d.Combat, d.RangedCombat, math.max(0, UnitManager.GetUnitMaintenance(d.Hash) - disc), u:GetBuildCharges(), acts[UnitManager.GetActivityType(u)] or '') end"]
+    local terrain, feature, resource, improvement, district =
+      memo(GameInfo.Terrains), memo(GameInfo.Features), memo(GameInfo.Resources), memo(GameInfo.Improvements), memo(GameInfo.Districts)
+    local cityName = {} for _, c in p:GetCities():Members() do cityName[c:GetID()] = Locale.Lookup(c:GetName()) end
+    local vis, owned, tiles = PlayersVisibility[me], {}, 0
+    local wonders = {}
+    section('tiles')
+    for i = 0, Map.GetPlotCount() - 1 do local pl = Map.GetPlotByIndex(i) local o, f = pl:GetOwner(), pl:GetFeatureType()
+      if o == me then local c = Cities.GetPlotPurchaseCity(pl) local cid = c and c:GetID()
+        tiles = tiles + 1 if cid then owned[cid] = (owned[cid] or 0) + 1 end
+        row(pl:GetX(), pl:GetY(), cid and cityName[cid] or '', terrain(pl:GetTerrainType()), feature(f), resource(pl:GetResourceType()),
+          improvement(pl:GetImprovementType()), district(pl:GetDistrictType()), pl:GetWorkerCount() > 0, pl:IsImprovementPillaged(),
+          yields(pl, function(v) return v end), pl:GetAppeal()) end
+      if f >= 0 and GameInfo.Features[f].NaturalWonder and vis:IsRevealed(i) then
+        wonders[#wonders + 1] = { GameInfo.Features[f].FeatureType, feature(f), pl:GetX(), pl:GetY(),
+          o >= 0 and Locale.Lookup(PlayerConfigurations[o]:GetCivilizationShortDescription()) or '', o == me } end end
 
-   :tiles
-   [[:x :y :city :terrain :feature :resource :improvement :district :worked? :pillaged? :food :production :gold :science :culture :faith :appeal]
-    "for i = 0, Map.GetPlotCount() - 1 do local pl = Map.GetPlotByIndex(i)
-       if pl:GetOwner() == me then local c = Cities.GetPlotPurchaseCity(pl) local y = function(k) return pl:GetYield(GameInfo.Yields[k].Index) end
-         print(pl:GetX(), pl:GetY(), c and Locale.Lookup(c:GetName()) or '', nm(GameInfo.Terrains, pl:GetTerrainType()), nm(GameInfo.Features, pl:GetFeatureType()),
-           nm(GameInfo.Resources, pl:GetResourceType()), nm(GameInfo.Improvements, pl:GetImprovementType()), nm(GameInfo.Districts, pl:GetDistrictType()),
-           pl:GetWorkerCount() > 0, pl:IsImprovementPillaged(),
-           y('YIELD_FOOD'), y('YIELD_PRODUCTION'), y('YIELD_GOLD'), y('YIELD_SCIENCE'), y('YIELD_CULTURE'), y('YIELD_FAITH'), pl:GetAppeal()) end end"]
+    section('wonders')
+    for _, w in ipairs(wonders) do row(w) end
 
-   :wonders
-   [[:type :name :x :y :owner :mine?]
-    "local vis = PlayersVisibility[me]
-     for i = 0, Map.GetPlotCount() - 1 do local pl = Map.GetPlotByIndex(i) local f = pl:GetFeatureType()
-       if f >= 0 and GameInfo.Features[f].NaturalWonder and vis:IsRevealed(i) then local o = pl:GetOwner()
-         print(GameInfo.Features[f].FeatureType, Locale.Lookup(GameInfo.Features[f].Name), pl:GetX(), pl:GetY(),
-           o >= 0 and Locale.Lookup(PlayerConfigurations[o]:GetCivilizationShortDescription()) or '', o == me) end end"]
+    section('status')
+    local t, turn, cfg = p:GetTreasury(), Game.GetCurrentGameTurn(), PlayerConfigurations[me]
+    row(turn, Calendar.MakeYearStr(turn), Locale.Lookup(cfg:GetLeaderName()), Locale.Lookup(cfg:GetCivilizationShortDescription()),
+      math.floor(t:GetGoldBalance()), r1(t:GetGoldYield() - t:GetTotalMaintenance()), r1(t:GetGoldYield()), r1(t:GetTotalMaintenance()),
+      r1(p:GetTechs():GetScienceYield()), r1(p:GetCulture():GetCultureYield()), math.floor(p:GetReligion():GetFaithBalance()),
+      r1(p:GetStats():GetTourism()), p:GetCities():GetCount(), p:GetUnits():GetCount(), tiles)
 
-   :expenses
-   [[:category :gold]
-    "local t = p:GetTreasury() local b, d, u, w = t:GetBuildingMaintenance(), t:GetDistrictMaintenance(), t:GetUnitMaintenance(), t:GetWMDMaintenance()
-     print('Buildings', r1(b)) print('Districts', r1(d)) print('Units', r1(u)) print('WMD', r1(w))
-     print('Other', r1(t:GetTotalMaintenance() - b - d - u - w))"]
+    section('cities')
+    for _, c in p:GetCities():Members() do local g = c:GetGrowth()
+      row(c:GetID(), cityName[c:GetID()], c:IsCapital(), c:GetPopulation(), c:GetX(), c:GetY(), yields(c, r1),
+        g:GetTurnsUntilGrowth(), r1(g:GetHousing()), g:GetAmenities(), g:GetAmenitiesNeeded(),
+        c:GetDistricts():GetNumDistricts(), owned[c:GetID()] or 0) end
 
-   ;; The game keeps no ledger, so one is kept in the InGame Lua state from the first call on.
-   ;; It survives until that state reloads (a game load); `since` says when it began.
-   :ledger
-   [[:seq :turn :delta :balance :cause :item :city]
-    "if not VIZIER_LEDGER then
-       VIZIER_LEDGER = { since = Game.GetCurrentGameTurn(), last = p:GetTreasury():GetGoldBalance(), rows = {} }
-       local L = VIZIER_LEDGER
-       local function item(h) for _, t in ipairs({'Units', 'Buildings', 'Districts', 'Projects'}) do local r = GameInfo[t][h] if r then return Locale.Lookup(r.Name) end end return tostring(h) end
-       Events.TreasuryChanged.Add(function(pl) if pl ~= me then return end
-         local bal = Players[me]:GetTreasury():GetGoldBalance() local d = bal - L.last L.last = bal
-         if math.abs(d) < 0.01 then return end
-         local r = { turn = Game.GetCurrentGameTurn(), delta = d, balance = bal, cause = d < 0 and 'spend' or 'income' }
-         if L.pending then r.cause, r.item, r.city = 'purchase', L.pending.item, L.pending.city L.pending = nil end
-         table.insert(L.rows, r) end)
-       Events.CityMadePurchase.Add(function(owner, cityID, x, y, ptype, otype) if owner ~= me then return end
-         local c = Players[me]:GetCities():FindID(cityID) local pend = { item = item(otype), city = c and Locale.Lookup(c:GetName()) or '' }
-         local last = L.rows[#L.rows]
-         if last and last.cause == 'spend' and last.turn == Game.GetCurrentGameTurn() then last.cause, last.item, last.city = 'purchase', pend.item, pend.city
-         else L.pending = pend end end)
-     end
-     print('since', VIZIER_LEDGER.since)
-     for i, r in ipairs(VIZIER_LEDGER.rows) do print(i, r.turn, r1(r.delta), math.floor(r.balance), r.cause, r.item or '', r.city or '') end"]})
+    section('production')
+    for _, c in p:GetCities():Members() do local q = c:GetBuildQueue() local k, r = kind(q:GetCurrentProductionTypeHash())
+      local item, prog, cost, turns = 'Nothing', 0, 0, 0
+      if r then local K = k[3]
+        item, prog, turns = Locale.Lookup(r.Name), q['Get' .. K .. 'Progress'](q, r.Index), q:GetTurnsLeft(r[K .. 'Type'])
+        local f = K == 'Unit' and q:GetCurrentProductionTypeModifier()
+        cost = (f == MilitaryFormationTypes.CORPS_FORMATION and q:GetUnitCorpsCost(r.Index))
+            or (f == MilitaryFormationTypes.ARMY_FORMATION and q:GetUnitArmyCost(r.Index))
+            or q['Get' .. K .. 'Cost'](q, r.Index) end
+      row(c:GetID(), cityName[c:GetID()], k and k[1] or '', item, r1(prog), r1(cost), turns, r1(q:GetProductionYield()), q:GetSize()) end
 
-(defn- cell [col s]
-  (cond (str/ends-with? (name col) "?") (= s "true")
+    section('units')
+    local acts = {} for k, v in pairs(ActivityTypes) do acts[v] = k:gsub('^ACTIVITY_', '') end
+    local disc = t:GetMaintDiscountPerUnit()
+    for _, u in p:GetUnits():Members() do local d = GameInfo.Units[u:GetUnitType()]
+      row(u:GetID(), d.UnitType, Locale.Lookup(u:GetName()), u:GetX(), u:GetY(), u:GetMaxDamage() - u:GetDamage(), u:GetMaxDamage(),
+        u:GetMovesRemaining(), u:GetMaxMoves(), u:GetExperience():GetLevel(), (d.FormationClass:gsub('^FORMATION_CLASS_', '')),
+        d.Combat, d.RangedCombat, math.max(0, UnitManager.GetUnitMaintenance(d.Hash) - disc), u:GetBuildCharges(), acts[UnitManager.GetActivityType(u)] or '') end
+
+    section('expenses')
+    local b, d, u, w = t:GetBuildingMaintenance(), t:GetDistrictMaintenance(), t:GetUnitMaintenance(), t:GetWMDMaintenance()
+    row('Buildings', r1(b)) row('Districts', r1(d)) row('Units', r1(u)) row('WMD', r1(w)) row('Other', r1(t:GetTotalMaintenance() - b - d - u - w))
+
+    section('ledger')
+    for i, r in ipairs(VIZIER_LEDGER.rows) do row(i, VIZIER_LEDGER.since, r.turn, r1(r.delta), math.floor(r.balance), r.cause, r.item or '', r.city or '') end
+    section('end')"))
+
+(defn- cell [s]
+  (cond (= s "true") true
+        (= s "false") false
         (re-matches #"-?\d+" s) (parse-long s)
         (re-matches #"-?\d+\.\d+" s) (parse-double s)
         :else s))
 
-(defn- rows [cols lines]
-  (mapv #(let [vs (str/split % #"\t" -1)]
-           (into {} (map (fn [k v] [(keyword (str/replace (name k) "?" "")) (cell k v)]) cols vs)))
-        lines))
-
-(defn query
-  "One table as a vector of maps; :ledger also carries the turn its log began."
-  [c table]
-  (let [[cols lua] (queries table) out (lua! c "InGame" (str P lua))]
-    (if (= table :ledger)
-      (let [[since & more] out]
-        {:since (some-> since (str/split #"\t") second parse-long) :rows (rows cols more)})
-      (rows cols out))))
-
-(defn snapshot [c]
+(defn snapshot
+  "Every table, as {table [row-map ...]}, plus :ms the read took."
+  [c]
   (let [t0 (System/currentTimeMillis)
-        m  (into {} (map (fn [k] [k (query c k)])) (keys queries))]
-    (assoc m :status (first (:status m)) :ms (- (System/currentTimeMillis) t0))))
+        lines (str/split-lines (str/join "\n" (lua! c "InGame" snapshot-lua)))]
+    (-> (reduce (fn [[m table] line]
+                  (if (str/starts-with? line "@@")
+                    (let [t (keyword (subs line 2))] [(cond-> m (columns t) (assoc t [])) t])
+                    [(update m table conj (zipmap (columns table) (map cell (str/split line #"\t" -1)))) table]))
+                [{} nil] lines)
+        first
+        (assoc :ms (- (System/currentTimeMillis) t0)))))
 
 (defn tsv [table rs]
-  (let [rs (if (= table :ledger) (:rows rs) rs)
-        cols (map #(keyword (str/replace (name %) "?" "")) (first (queries table)))]
+  (let [cols (columns table)]
     (str/join "\n" (cons (str/join "\t" (map name cols))
                          (map (fn [r] (str/join "\t" (map #(get r % "") cols))) rs)))))
 
 (def tools
   [{:name "dashboard"
     :description (str "Read-only empire tables for the local player, tab-separated with a header row. table is one of "
-                      (str/join ", " (map name (keys queries)))
-                      "; omit it for all. ledger logs gold changes only from the first dashboard call of this game session on. The same data is live at http://127.0.0.1:" PORT "/")
-    :inputSchema {:type "object" :properties {:table {:type "string" :enum (mapv name (keys queries))}}}
+                      (str/join ", " (map name (keys columns)))
+                      "; omit it for all. ledger logs gold changes only from the first read of this game session on. The same data is live at " URL)
+    :inputSchema {:type "object" :properties {:table {:type "string" :enum (mapv name (keys columns))}}}
     :run (fn [c {:keys [table]}]
-           (let [ks (if table [(keyword table)] (keys queries))]
-             (str/join "\n\n" (for [k ks] (str "## " (name k) "\n" (tsv k (query c k)))))))}])
+           (let [s (snapshot c)]
+             (str/join "\n\n" (for [k (if table [(keyword table)] (keys columns))] (str "## " (name k) "\n" (tsv k (s k)))))))}])
+
+;; Every open tab polls; within this window they share one read of the game.
+(def cache (atom {:at 0 :data nil}))
+
+(defn- cached-snapshot []
+  (let [{:keys [at data]} @cache now (System/currentTimeMillis)]
+    (if (and data (< (- now at) 2000))
+      data
+      (:data (reset! cache {:at now :data (game/with-game snapshot)})))))
 
 (defn- respond [status type body]
   {:status status :headers {"Content-Type" type "Cache-Control" "no-store"} :body body})
 
-(defn handler [with-game]
-  (fn [{:keys [uri]}]
-    (case uri
-      "/"          (respond 200 "text/html; charset=utf-8" (slurp (io/resource "hud.html")))
-      "/data.json" (try (respond 200 "application/json" (json/generate-string (with-game snapshot)))
-                        (catch Exception e (respond 503 "application/json" (json/generate-string {:error (.getMessage e)}))))
-      (respond 404 "text/plain" "not found"))))
+(defn- handler [{:keys [uri]}]
+  (case uri
+    "/"          (respond 200 "text/html; charset=utf-8" (slurp (io/resource "hud.html")))
+    "/data.json" (try (respond 200 "application/json" (json/generate-string (cached-snapshot)))
+                      ;; 503 only when the game cannot be reached; a Lua failure is a 500 with its message.
+                      (catch java.io.IOException e (respond 503 "application/json" (json/generate-string {:error (ex-message e)})))
+                      (catch Exception e (respond 500 "application/json" (json/generate-string {:error (ex-message e)}))))
+    (respond 404 "text/plain" "not found")))
 
 (defn serve!
-  "Start the page on PORT; throws if the port is taken (another vizier already serves it)."
-  [with-game]
-  (http/run-server (handler with-game) {:port PORT :ip "127.0.0.1" :legacy-return-value? false})
-  (str "http://127.0.0.1:" PORT "/"))
+  "Start the page on PORT and return the server; throws if the port is taken."
+  []
+  (http/run-server handler {:port PORT :ip "127.0.0.1" :legacy-return-value? false}))
+
+(defn stop! [server] @(http/server-stop! server))
 
 (defn -main [& _]
-  (println "vizier HUD at" (serve! game/with-game))
+  (serve!)
+  (println "vizier HUD at" URL)
   @(promise))

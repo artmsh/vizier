@@ -30,43 +30,37 @@
                   :properties {:state {:type "string" :description "Lua state name, e.g. InGame"}
                                :code  {:type "string" :description "Lua source"}}
                   :required ["state" "code"]}
-    :run (fn [{:keys [state code]}]
-           (with-game (fn [c] (let [{:keys [out error]} (t/run! c state code)]
-                                (if error (throw (ex-info error {:out out})) (str/join "\n" out))))))}
+    :run (fn [c {:keys [state code]}]
+           (let [{:keys [out error]} (t/run! c state code)]
+             (if error (throw (ex-info error {:out out})) (str/join "\n" out))))}
    {:name "game_status"
     :description "Turn, year, leader, treasury, yields, city and unit counts, and whether the human's turn is active. Needs a loaded game."
     :inputSchema {:type "object" :properties {}}
-    :run (fn [_] (with-game (fn [c] (let [{:keys [out error]} (t/run! c "InGame" status-lua)]
-                                       (if error (throw (ex-info error {})) (str/join "\n" out))))))}
+    :run (fn [c _] (let [{:keys [out error]} (t/run! c "InGame" status-lua)]
+                     (if error (throw (ex-info error {})) (str/join "\n" out))))}
    ; Write the third one, lua_states, the same way: an empty properties map, a description that says the indices shift, and a :run that calls t/states! inside with-game and returns one index<TAB>name line per state. Put it first in the vector; the checkpoint below expects it.
    {:name "lua_states"
     :description "List the Lua states available in the game, one line per state."
     :inputSchema {:type "object" :properties {}}
-    :run (fn [_]
-          (with-game
-            (fn [c]
-              (str/join "\n" (map (fn [[i n]] (str i "\t" n)) (t/states! c))))))}])
-
-(def all-tools
-  (into tools (map (fn [tool] (update tool :run (fn [run] (fn [args] (with-game #(run % args))))))) (concat orders/tools hud/tools)))
+    :run (fn [c _] (str/join "\n" (map (fn [[i n]] (str i "\t" n)) (t/states! c))))}])
 
 (defn descriptor
   "A vizier tool as tools.agents.mcp registers one: the schema string-keyed, and a handler
-   that hands :run keyword arguments and turns its exception into an isError result in its own words."
+   that hands :run the game connection and keyword arguments and turns its exception into an isError result in its own words."
   [{:keys [name description inputSchema run]}]
   {:name name
    :description description
    :input-schema (walk/stringify-keys inputSchema)
    :handler (fn [_ctx arguments]
-              (try (m/tool-result (run (walk/keywordize-keys arguments)))
+              (try (m/tool-result (with-game #(run % (walk/keywordize-keys arguments))))
                    (catch Exception e (m/tool-error (str (ex-message e))))))})
 
-(def srv (server/server {:name "vizier" :version "0.1.0" :tools (mapv descriptor all-tools)}))
+(def srv (server/server {:name "vizier" :version "0.1.0" :tools (mapv descriptor (concat tools orders/tools hud/tools))}))
 
 (defn -main [& _]
   (log "starting")
-  (try (log "HUD at" (hud/serve! with-game))
-       (catch Exception e (log "HUD not started:" (.getMessage e))))
-  (stdio/serve! srv {:legacy-handshake? true})
-  ;; The HUD's server threads would outlive stdin and keep the game's only tuner socket.
-  (System/exit 0))
+  (let [hud (try (let [s (hud/serve!)] (log "HUD at" hud/URL) s)
+                 (catch Exception e (log "HUD not started:" (ex-message e))))]
+    (try (stdio/serve! srv {:legacy-handshake? true})
+         ;; Release the game's only tuner socket with stdin, so the next session can connect.
+         (finally (some-> hud hud/stop!) (game/close!)))))

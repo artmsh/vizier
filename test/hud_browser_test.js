@@ -51,6 +51,49 @@
     check(text("strategic-resources").includes("No deposits match"), "Empty ownership filter");
     filter("");
     check(!document.querySelector("#strategic-resources img") && text("strategic-resources").includes("<img"), "Resource names escaped");
+
+    // UI/UX feature checks:
+    // 1. Density toggle
+    const btnDensity = document.getElementById("btn-density");
+    check(btnDensity !== null, "btn-density exists");
+    btnDensity.click();
+    check(document.body.classList.contains("compact"), "Density toggle activates compact mode");
+    btnDensity.click();
+    check(!document.body.classList.contains("compact"), "Density toggle deactivates compact mode");
+
+    // 2. Theme toggle
+    const btnTheme = document.getElementById("btn-theme");
+    check(btnTheme !== null, "btn-theme exists");
+    btnTheme.click();
+    check(document.documentElement.getAttribute("data-theme") === "dark", "Theme toggles to dark");
+    btnTheme.click();
+    check(document.documentElement.getAttribute("data-theme") === "light", "Theme toggles to light");
+    btnTheme.click();
+    check(!document.documentElement.hasAttribute("data-theme"), "Theme toggles to auto");
+
+    // 3. Shortcuts modal
+    const btnHelp = document.getElementById("btn-help");
+    const modal = document.getElementById("shortcuts-modal");
+    check(btnHelp && modal, "Shortcuts modal elements exist");
+    btnHelp.click();
+    check(modal.classList.contains("open"), "Shortcuts modal opens");
+    modal.click();
+    check(!modal.classList.contains("open"), "Shortcuts modal closes on backdrop click");
+
+    // 4. Section Navigation
+    const navLinks = document.querySelectorAll("#nav-bar a");
+    check(navLinks.length === 9, "All 9 section navigation links present");
+
+    // 5. City search filter
+    const cityInput = document.getElementById("city-q");
+    check(cityInput !== null, "City filter input exists");
+    cityInput.value = "Atlantis";
+    cityInput.dispatchEvent(new Event("input"));
+    check(text("cities").includes("No cities found"), "City search filter empties table");
+    cityInput.value = "";
+    cityInput.dispatchEvent(new Event("input"));
+    check(rows("cities").length === 1, "City search filter restores rows on clear");
+
     result.textContent = `PASS: ${checks} browser checks`;
   } catch (e) {
     result.textContent = `FAIL: ${e.message}`;

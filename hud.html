@@ -3,84 +3,786 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Vizier HUD</title>
+<title>Vizier HUD — Civilization VI</title>
 <style>
 :root {
-  --bg: #0e1116; --panel: #151a21; --line: #252c36; --ink: #e6e9ee; --dim: #8a94a3;
-  --gold: #e3b341; --sci: #58a6ff; --cul: #c58af9; --faith: #d9d9d9; --prod: #f0883e; --food: #7ee787;
-  --bad: #f85149; --good: #3fb950; --bar: #2b3340;
+  --bg: #0b0e14;
+  --panel: #131720;
+  --panel-head: #181d28;
+  --panel-hover: #1c2230;
+  --line: #262f3d;
+  --line-light: #1b212c;
+  --ink: #e6edf3;
+  --dim: #768390;
+  --muted: #57606a;
+  --gold: #f2c744;
+  --gold-dim: #9a781b;
+  --sci: #58a6ff;
+  --cul: #bc8cff;
+  --faith: #e0e6ed;
+  --prod: #f0883e;
+  --food: #56d364;
+  --tourism: #ff7b72;
+  --bad: #f85149;
+  --good: #3fb950;
+  --warn: #d29922;
+  --bar: #212836;
+  --chip-bg: #1f2633;
+  --accent: #388bfd;
+  --shadow: 0 1px 3px rgba(0, 0, 0, 0.35), 0 1px 2px rgba(0, 0, 0, 0.2);
 }
+
 @media (prefers-color-scheme: light) {
-  :root { --bg: #f4f2ec; --panel: #fffdf8; --line: #e2ddd0; --ink: #1d232b; --dim: #6b7380;
-          --gold: #9a6b00; --sci: #0969da; --cul: #8250df; --faith: #57606a; --prod: #bc4c00; --food: #1a7f37;
-          --bad: #cf222e; --good: #1a7f37; --bar: #ebe6da; }
+  :root:not([data-theme="dark"]) {
+    --bg: #f6f8fa;
+    --panel: #ffffff;
+    --panel-head: #f3f5f8;
+    --panel-hover: #f0f3f6;
+    --line: #d0d7de;
+    --line-light: #e6ebf1;
+    --ink: #1f2328;
+    --dim: #57606a;
+    --muted: #8c959f;
+    --gold: #9a6700;
+    --gold-dim: #c69026;
+    --sci: #0969da;
+    --cul: #8250df;
+    --faith: #484f58;
+    --prod: #bc4c00;
+    --food: #1a7f37;
+    --tourism: #cf222e;
+    --bad: #cf222e;
+    --good: #1a7f37;
+    --warn: #9a6700;
+    --bar: #eaeef2;
+    --chip-bg: #eef2f6;
+    --accent: #0969da;
+    --shadow: 0 1px 3px rgba(31, 35, 40, 0.12), 0 1px 2px rgba(31, 35, 40, 0.08);
+  }
 }
+
+html[data-theme="light"] {
+  --bg: #f6f8fa;
+  --panel: #ffffff;
+  --panel-head: #f3f5f8;
+  --panel-hover: #f0f3f6;
+  --line: #d0d7de;
+  --line-light: #e6ebf1;
+  --ink: #1f2328;
+  --dim: #57606a;
+  --muted: #8c959f;
+  --gold: #9a6700;
+  --gold-dim: #c69026;
+  --sci: #0969da;
+  --cul: #8250df;
+  --faith: #484f58;
+  --prod: #bc4c00;
+  --food: #1a7f37;
+  --tourism: #cf222e;
+  --bad: #cf222e;
+  --good: #1a7f37;
+  --warn: #9a6700;
+  --bar: #eaeef2;
+  --chip-bg: #eef2f6;
+  --accent: #0969da;
+  --shadow: 0 1px 3px rgba(31, 35, 40, 0.12), 0 1px 2px rgba(31, 35, 40, 0.08);
+}
+
+html[data-theme="dark"] {
+  --bg: #0b0e14;
+  --panel: #131720;
+  --panel-head: #181d28;
+  --panel-hover: #1c2230;
+  --line: #262f3d;
+  --line-light: #1b212c;
+  --ink: #e6edf3;
+  --dim: #768390;
+  --muted: #57606a;
+  --gold: #f2c744;
+  --gold-dim: #9a781b;
+  --sci: #58a6ff;
+  --cul: #bc8cff;
+  --faith: #e0e6ed;
+  --prod: #f0883e;
+  --food: #56d364;
+  --tourism: #ff7b72;
+  --bad: #f85149;
+  --good: #3fb950;
+  --warn: #d29922;
+  --bar: #212836;
+  --chip-bg: #1f2633;
+  --accent: #388bfd;
+  --shadow: 0 1px 3px rgba(0, 0, 0, 0.35), 0 1px 2px rgba(0, 0, 0, 0.2);
+}
+
 * { box-sizing: border-box; }
-body { margin: 0; background: var(--bg); color: var(--ink); font: 13px/1.4 ui-sans-serif, -apple-system, "Segoe UI", sans-serif; }
-header { position: sticky; top: 0; z-index: 2; background: var(--bg); border-bottom: 1px solid var(--line); padding: 10px 16px; display: flex; flex-wrap: wrap; gap: 8px 24px; align-items: baseline; }
-h1 { font-size: 15px; margin: 0; letter-spacing: .08em; text-transform: uppercase; }
-h1 small { color: var(--dim); font-weight: 400; letter-spacing: 0; text-transform: none; margin-left: 8px; }
-.kpis { display: flex; flex-wrap: wrap; gap: 4px 18px; }
-.kpi b { font-variant-numeric: tabular-nums; font-size: 15px; }
-.kpi span { color: var(--dim); margin-left: 4px; }
-.live { margin-left: auto; color: var(--dim); font-variant-numeric: tabular-nums; }
-.dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--good); margin-right: 6px; }
-.dot.stale { background: var(--bad); }
-#err { display: none; background: var(--bad); color: #fff; padding: 6px 16px; }
-main { padding: 16px; display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 560px), 1fr)); }
-section { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; min-width: 0; }
-section.wide { grid-column: 1 / -1; }
-section > h2 { margin: 0; padding: 10px 12px; font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--dim); display: flex; flex-wrap: wrap; gap: 12px; align-items: center; border-bottom: 1px solid var(--line); }
-section > h2 .n { color: var(--ink); }
-section > h2 .tools { margin-left: auto; display: flex; gap: 8px; text-transform: none; letter-spacing: 0; }
-input, select { background: var(--bg); color: var(--ink); border: 1px solid var(--line); border-radius: 4px; padding: 3px 6px; font: inherit; }
-.scroll { overflow: auto; max-height: 420px; }
-table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
-th, td { padding: 4px 10px; text-align: left; white-space: nowrap; border-bottom: 1px solid var(--line); }
-th { position: sticky; top: 0; background: var(--panel); color: var(--dim); font-weight: 500; cursor: pointer; user-select: none; }
-th.num, td.num { text-align: right; }
-th[data-dir="1"]::after { content: " ▲"; } th[data-dir="-1"]::after { content: " ▼"; }
-tbody tr:hover { background: var(--bar); }
-tfoot td { color: var(--dim); font-weight: 600; border-bottom: 0; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font: 13px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+body.compact {
+  font-size: 12px;
+}
+body.compact th, body.compact td {
+  padding: 3px 8px;
+}
+body.compact .kpi {
+  padding: 4px 10px;
+}
+body.compact .bar {
+  height: 12px;
+}
+
+header {
+  position: sticky;
+  top: 0;
+  z-index: 100;
+  background: var(--bg);
+  border-bottom: 1px solid var(--line);
+  box-shadow: var(--shadow);
+}
+
+.header-top {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 20px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--line-light);
+}
+
+.brand {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+h1 {
+  font-size: 14px;
+  font-weight: 700;
+  margin: 0;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: var(--ink);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.who-badge {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--dim);
+}
+
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+}
+
+.live-status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--dim);
+  background: var(--panel);
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+}
+
+.dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--good);
+  box-shadow: 0 0 6px var(--good);
+  transition: background .2s, box-shadow .2s;
+}
+.dot.stale {
+  background: var(--bad);
+  box-shadow: 0 0 6px var(--bad);
+}
+
+.btn-group {
+  display: flex;
+  gap: 4px;
+}
+
+.btn {
+  background: var(--panel);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 3px 9px;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  transition: all .15s ease;
+  user-select: none;
+}
+.btn:hover {
+  background: var(--panel-hover);
+  border-color: var(--dim);
+}
+.btn-icon {
+  padding: 3px 7px;
+  font-weight: 600;
+}
+
+.kpis {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  padding: 8px 16px;
+  align-items: center;
+}
+
+.kpi {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 5px 12px;
+}
+.kpi b {
+  font-variant-numeric: tabular-nums;
+  font-size: 14px;
+  font-weight: 700;
+}
+.kpi span {
+  color: var(--dim);
+  font-size: 12px;
+}
+
+.nav-bar {
+  display: flex;
+  overflow-x: auto;
+  gap: 6px;
+  padding: 4px 16px;
+  background: var(--panel-head);
+  border-top: 1px solid var(--line-light);
+  white-space: nowrap;
+  scrollbar-width: thin;
+}
+.nav-bar a {
+  color: var(--dim);
+  text-decoration: none;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: .04em;
+  padding: 3px 8px;
+  border-radius: 4px;
+  transition: all .15s;
+}
+.nav-bar a:hover {
+  color: var(--ink);
+  background: var(--bar);
+}
+
+#err {
+  display: none;
+  background: var(--bad);
+  color: #fff;
+  padding: 8px 16px;
+  font-weight: 500;
+}
+
+main {
+  padding: 16px;
+  display: grid;
+  gap: 16px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 580px), 1fr));
+}
+
+section {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  min-width: 0;
+  box-shadow: var(--shadow);
+  display: flex;
+  flex-direction: column;
+}
+section.wide {
+  grid-column: 1 / -1;
+}
+
+section > h2 {
+  margin: 0;
+  padding: 9px 12px;
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: .06em;
+  color: var(--dim);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  align-items: center;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel-head);
+  border-radius: 8px 8px 0 0;
+}
+
+.title-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink);
+}
+
+.sec-icon {
+  font-size: 13px;
+}
+
+section > h2 .n {
+  color: var(--ink);
+  background: var(--bar);
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+section > h2 .tools {
+  margin-left: auto;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+input, select {
+  background: var(--bg);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  padding: 3px 8px;
+  font: inherit;
+  font-size: 12px;
+  outline: none;
+  transition: border-color .15s;
+}
+input:focus, select:focus {
+  border-color: var(--accent);
+}
+
+.scroll {
+  overflow: auto;
+  max-height: 440px;
+  scrollbar-width: thin;
+}
+
+table {
+  border-collapse: collapse;
+  width: 100%;
+  font-variant-numeric: tabular-nums;
+  text-align: left;
+}
+
+th, td {
+  padding: 5px 10px;
+  text-align: left;
+  white-space: nowrap;
+  border-bottom: 1px solid var(--line-light);
+}
+
+th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--panel-head);
+  color: var(--dim);
+  font-weight: 600;
+  font-size: 11px;
+  letter-spacing: .03em;
+  text-transform: uppercase;
+  cursor: pointer;
+  user-select: none;
+  box-shadow: inset 0 -1px 0 var(--line);
+}
+th:hover {
+  color: var(--ink);
+  background: var(--panel-hover);
+}
+th.num, td.num {
+  text-align: right;
+}
+
+th[data-dir="1"]::after { content: " ▲"; color: var(--accent); }
+th[data-dir="-1"]::after { content: " ▼"; color: var(--accent); }
+th[data-dir] {
+  color: var(--ink);
+  background: var(--panel-hover);
+}
+
+tbody tr {
+  transition: background .12s;
+}
+tbody tr:hover {
+  background: var(--panel-hover);
+}
+
+tfoot {
+  position: sticky;
+  bottom: 0;
+  background: var(--panel-head);
+  box-shadow: inset 0 1px 0 var(--line);
+}
+tfoot td {
+  color: var(--dim);
+  font-weight: 700;
+  border-bottom: 0;
+}
+
 .muted { color: var(--dim); }
-.neg { color: var(--bad); } .pos { color: var(--good); }
-.bar { position: relative; height: 14px; min-width: 120px; background: var(--bar); border-radius: 3px; overflow: hidden; }
-.bar i { position: absolute; inset: 0 auto 0 0; background: var(--prod); opacity: .75; }
-.bar em { position: relative; font-style: normal; font-size: 11px; padding-left: 6px; }
-.split { display: grid; grid-template-columns: 1fr 1.4fr; }
-@media (max-width: 700px) { .split { grid-template-columns: 1fr; } .live { margin-left: 0; } }
-.split > div + div { border-left: 1px solid var(--line); }
-.note { padding: 8px 12px; color: var(--dim); font-size: 12px; }
-.chip { display: inline-block; padding: 0 6px; border-radius: 3px; background: var(--bar); font-size: 11px; }
+.neg { color: var(--bad); }
+.pos { color: var(--good); }
+.warn { color: var(--warn); }
+.font-bold { font-weight: 600; }
+
+.bar {
+  position: relative;
+  height: 14px;
+  min-width: 130px;
+  background: var(--bar);
+  border-radius: 4px;
+  overflow: hidden;
+  display: inline-block;
+  vertical-align: middle;
+}
+.bar i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: var(--prod);
+  opacity: .85;
+}
+.bar.bar-district i { background: var(--sci); }
+.bar.bar-building i { background: var(--cul); }
+.bar.bar-unit i { background: var(--prod); }
+.bar.bar-project i { background: var(--food); }
+
+.bar em {
+  position: relative;
+  font-style: normal;
+  font-size: 10px;
+  font-weight: 600;
+  padding-left: 6px;
+  line-height: 14px;
+  display: block;
+  color: var(--ink);
+  text-shadow: 0 0 2px rgba(0,0,0,0.8);
+}
+
+.split {
+  display: grid;
+  grid-template-columns: 1fr 1.4fr;
+}
+@media (max-width: 760px) {
+  .split { grid-template-columns: 1fr; }
+  .split > div + div { border-left: 0; border-top: 1px solid var(--line); }
+}
+.split > div + div {
+  border-left: 1px solid var(--line);
+}
+
+.note {
+  padding: 8px 12px;
+  color: var(--dim);
+  font-size: 12px;
+  border-top: 1px solid var(--line-light);
+  background: var(--panel-head);
+  border-radius: 0 0 8px 8px;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--chip-bg);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  font-size: 11px;
+  font-weight: 500;
+}
+.chip.chip-gold {
+  border-color: var(--gold-dim);
+  color: var(--gold);
+}
+.chip.chip-pos {
+  border-color: var(--good);
+  color: var(--good);
+}
+.chip.chip-neg {
+  border-color: var(--bad);
+  color: var(--bad);
+}
+.chip.chip-warn {
+  border-color: var(--warn);
+  color: var(--warn);
+}
+.chip.chip-dim {
+  color: var(--dim);
+}
+
+.hp-meter {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.hp-track {
+  width: 44px;
+  height: 6px;
+  background: var(--bar);
+  border-radius: 3px;
+  overflow: hidden;
+}
+.hp-fill {
+  height: 100%;
+  border-radius: 3px;
+}
+
+/* Shortcuts Dialog */
+.modal-backdrop {
+  display: none;
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.6);
+  z-index: 200;
+  backdrop-filter: blur(3px);
+  align-items: center;
+  justify-content: center;
+}
+.modal-backdrop.open {
+  display: flex;
+}
+.modal-card {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 20px;
+  max-width: 420px;
+  width: 90%;
+  box-shadow: 0 8px 24px rgba(0,0,0,0.4);
+}
+.modal-card h3 {
+  margin: 0 0 14px;
+  font-size: 15px;
+}
+.shortcuts-list {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 8px 16px;
+  font-size: 13px;
+}
+kbd {
+  background: var(--bar);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 2px 6px;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 700;
+}
 </style>
 </head>
 <body>
-<header>
-  <h1>Vizier <small id="who">connecting…</small></h1>
+<header id="main-header">
+  <div class="header-top">
+    <div class="brand">
+      <h1>Vizier</h1>
+      <span class="who-badge" id="who">connecting…</span>
+    </div>
+    <div class="header-actions">
+      <div class="live-status" id="live-status" title="Connection status">
+        <span class="dot stale" id="dot"></span>
+        <span id="age">—</span>
+      </div>
+      <button type="button" class="btn btn-icon" id="btn-refresh" title="Refresh snapshot now (R)" aria-label="Refresh">⟳</button>
+      <div class="btn-group">
+        <button type="button" class="btn" id="btn-density" title="Toggle compact row density (C)">Compact</button>
+        <button type="button" class="btn" id="btn-theme" title="Toggle dark / light theme (D)">Theme</button>
+        <button type="button" class="btn btn-icon" id="btn-help" title="Keyboard shortcuts (?)" aria-label="Shortcuts">?</button>
+      </div>
+    </div>
+  </div>
   <div class="kpis" id="kpis"></div>
-  <div class="live"><span class="dot stale" id="dot"></span><span id="age">—</span></div>
+  <nav class="nav-bar" id="nav-bar" aria-label="Section navigation">
+    <a href="#cities-sec">Cities</a>
+    <a href="#production-sec">Production</a>
+    <a href="#improvements-sec">Mines &amp; Quarries</a>
+    <a href="#great-people-sec">Great People</a>
+    <a href="#strategic-resources-sec">Strategic Resources</a>
+    <a href="#gold-sec">Gold &amp; Ledger</a>
+    <a href="#units-sec">Units</a>
+    <a href="#wonders-sec">Wonders</a>
+    <a href="#tiles-sec">Owned Tiles</a>
+  </nav>
 </header>
+
 <div id="err"></div>
+
 <main>
-  <section class="wide"><h2>Cities <span class="n" id="n-cities"></span></h2><div class="scroll" id="cities"></div></section>
-  <section><h2>Production <span class="n" id="n-production"></span></h2><div class="scroll" id="production"></div></section>
-  <section><h2>Mines &amp; Quarries <span class="n" id="n-improvements"></span></h2>
-    <div class="scroll" id="improvements"></div><div class="note">Owned improvements. Production is the tile yield; only worked tiles contribute to city production.</div>
+  <section class="wide" id="cities-sec">
+    <h2>
+      <span class="title-wrap"><span class="sec-icon">🏛</span> Cities</span>
+      <span class="n" id="n-cities"></span>
+      <span class="tools">
+        <input id="city-q" placeholder="Filter city…" size="14" aria-label="Filter city">
+      </span>
+    </h2>
+    <div class="scroll" id="cities"></div>
   </section>
-  <section><h2>Great Person points <span class="n" id="n-great-people"></span></h2><div class="scroll" id="great-people"></div></section>
-  <section><h2>Strategic resources <span class="n" id="n-strategic-resources"></span>
-    <span class="tools"><select id="resource-owner" aria-label="Filter strategic resources by ownership"><option value="">All discovered</option><option value="owned">Owned</option><option value="unclaimed">Unclaimed</option><option value="other">Other civilizations</option></select></span></h2>
-    <div class="scroll" id="strategic-resources"></div><div class="note">Discovered deposits include owned tiles. Only revealed plots and resources visible to your civilization are listed; quantity is the deposit size.</div>
+
+  <section id="production-sec">
+    <h2>
+      <span class="title-wrap"><span class="sec-icon">⚙</span> Production</span>
+      <span class="n" id="n-production"></span>
+      <span class="tools">
+        <select id="prod-kind" aria-label="Filter production by kind">
+          <option value="">All kinds</option>
+          <option value="building">Buildings</option>
+          <option value="district">Districts</option>
+          <option value="unit">Units</option>
+          <option value="project">Projects</option>
+          <option value="idle">Idle only</option>
+        </select>
+      </span>
+    </h2>
+    <div class="scroll" id="production"></div>
   </section>
-  <section><h2>Gold <span class="n" id="n-gold"></span></h2>
-    <div class="split"><div id="expenses"></div><div><div class="scroll" id="ledger"></div><div class="note" id="ledger-note"></div></div></div>
+
+  <section id="improvements-sec">
+    <h2>
+      <span class="title-wrap"><span class="sec-icon">⛏</span> Mines &amp; Quarries</span>
+      <span class="n" id="n-improvements"></span>
+      <span class="tools">
+        <select id="imp-filter" aria-label="Filter improvements">
+          <option value="">All status</option>
+          <option value="worked">Worked only</option>
+          <option value="unworked">Unworked only</option>
+          <option value="pillaged">Pillaged only</option>
+        </select>
+      </span>
+    </h2>
+    <div class="scroll" id="improvements"></div>
+    <div class="note">Owned improvements. Production is the tile yield; only worked tiles contribute to city production.</div>
   </section>
-  <section><h2>Units <span class="n" id="n-units"></span></h2><div class="scroll" id="units"></div></section>
-  <section><h2>Natural wonders discovered <span class="n" id="n-wonders"></span></h2><div class="scroll" id="wonders"></div></section>
-  <section class="wide"><h2>Owned tiles <span class="n" id="n-tiles"></span>
-    <span class="tools"><select id="tile-city"><option value="">All cities</option></select><input id="tile-q" placeholder="Filter terrain, resource…" size="22"></span></h2>
-    <div class="scroll" id="tiles"></div></section>
+
+  <section id="great-people-sec">
+    <h2>
+      <span class="title-wrap"><span class="sec-icon">📜</span> Great Person points</span>
+      <span class="n" id="n-great-people"></span>
+    </h2>
+    <div class="scroll" id="great-people"></div>
+  </section>
+
+  <section id="strategic-resources-sec">
+    <h2>
+      <span class="title-wrap"><span class="sec-icon">⚔</span> Strategic resources</span>
+      <span class="n" id="n-strategic-resources"></span>
+      <span class="tools">
+        <input id="resource-q" placeholder="Filter resource…" size="14" aria-label="Filter strategic resource">
+        <select id="resource-owner" aria-label="Filter strategic resources by ownership">
+          <option value="">All discovered</option>
+          <option value="owned">Owned</option>
+          <option value="unclaimed">Unclaimed</option>
+          <option value="other">Other civilizations</option>
+        </select>
+      </span>
+    </h2>
+    <div class="scroll" id="strategic-resources"></div>
+    <div class="note">Discovered deposits include owned tiles. Only revealed plots and resources visible to your civilization are listed; quantity is the deposit size.</div>
+  </section>
+
+  <section id="gold-sec">
+    <h2>
+      <span class="title-wrap"><span class="sec-icon">🪙</span> Gold</span>
+      <span class="n" id="n-gold"></span>
+    </h2>
+    <div class="split">
+      <div id="expenses"></div>
+      <div>
+        <div class="scroll" id="ledger"></div>
+        <div class="note" id="ledger-note"></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="units-sec">
+    <h2>
+      <span class="title-wrap"><span class="sec-icon">🛡</span> Units</span>
+      <span class="n" id="n-units"></span>
+      <span class="tools">
+        <input id="unit-q" placeholder="Filter units…" size="14" aria-label="Filter units">
+        <select id="unit-filter" aria-label="Filter units by status">
+          <option value="">All units</option>
+          <option value="ready">Ready to move</option>
+          <option value="damaged">Damaged (&lt;100 HP)</option>
+          <option value="military">Military</option>
+          <option value="civilian">Civilian</option>
+        </select>
+      </span>
+    </h2>
+    <div class="scroll" id="units"></div>
+  </section>
+
+  <section id="wonders-sec">
+    <h2>
+      <span class="title-wrap"><span class="sec-icon">🏔</span> Natural wonders discovered</span>
+      <span class="n" id="n-wonders"></span>
+    </h2>
+    <div class="scroll" id="wonders"></div>
+  </section>
+
+  <section class="wide" id="tiles-sec">
+    <h2>
+      <span class="title-wrap"><span class="sec-icon">🗺</span> Owned tiles</span>
+      <span class="n" id="n-tiles"></span>
+      <span class="tools">
+        <select id="tile-city"><option value="">All cities</option></select>
+        <input id="tile-q" placeholder="Filter terrain, resource…" size="22">
+        <button type="button" class="btn" id="btn-clear-tiles" style="display:none" title="Clear tile filters">Clear</button>
+      </span>
+    </h2>
+    <div class="scroll" id="tiles"></div>
+  </section>
 </main>
+
+<div class="modal-backdrop" id="shortcuts-modal">
+  <div class="modal-card">
+    <h3>Keyboard Shortcuts</h3>
+    <div class="shortcuts-list">
+      <div><kbd>R</kbd></div><div>Refresh snapshot immediately</div>
+      <div><kbd>/</kbd></div><div>Focus tile search input</div>
+      <div><kbd>U</kbd></div><div>Focus unit search input</div>
+      <div><kbd>D</kbd></div><div>Toggle dark / light theme</div>
+      <div><kbd>C</kbd></div><div>Toggle compact row density</div>
+      <div><kbd>?</kbd></div><div>Open / close shortcuts cheatsheet</div>
+      <div><kbd>Esc</kbd></div><div>Close modal / clear active search</div>
+    </div>
+  </div>
+</div>
+
 <script>
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"})[c]);
@@ -88,13 +790,31 @@ const fmt = v => typeof v === "number" ? (Number.isInteger(v) ? v.toLocaleString
 const signed = v => `<span class="${v < 0 ? "neg" : "pos"}">${v > 0 ? "+" : ""}${fmt(v)}</span>`;
 const sortState = {};
 
+function sortVal(v, isNum) {
+  if (v === null || v === undefined || v === "") return { isNull: true, val: 0 };
+  if (isNum) {
+    const n = Number(v);
+    return { isNull: isNaN(n), val: isNaN(n) ? 0 : n };
+  }
+  if (typeof v === "boolean") return { isNull: false, val: v ? 1 : 0 };
+  if (typeof v === "number") return { isNull: false, val: v };
+  return { isNull: false, val: String(v).toLowerCase() };
+}
+
 // cols: [key, label, opts] — opts.num right-aligns, opts.html(row) renders, opts.sum totals in a footer
 function table(id, rows, cols, foot, empty = "None.") {
   const st = sortState[id], opt = Object.fromEntries(cols.map(([k, , o = {}]) => [k, o]));
   if (st) {
     rows = [...rows].sort((a, b) => {
-      const x = a[st.key], y = b[st.key];
-      return (typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y))) * st.dir;
+      const va = sortVal(a[st.key], opt[st.key]?.num);
+      const vb = sortVal(b[st.key], opt[st.key]?.num);
+      if (va.isNull && vb.isNull) return 0;
+      if (va.isNull) return 1;
+      if (vb.isNull) return -1;
+      if (typeof va.val === "number" && typeof vb.val === "number") {
+        return (va.val - vb.val) * st.dir;
+      }
+      return String(va.val).localeCompare(String(vb.val)) * st.dir;
     });
   }
   const head = cols.map(([k, l, o = {}]) =>
@@ -114,16 +834,22 @@ function table(id, rows, cols, foot, empty = "None.") {
   el.querySelectorAll("th").forEach(th => th.onclick = () => {
     const k = th.dataset.k, cur = sortState[id];
     sortState[id] = { key: k, dir: cur?.key === k ? -cur.dir : (opt[k].num ? -1 : 1) };
-    id === "tiles" ? renderTiles() : render();
+    if (id === "tiles") renderTiles();
+    else if (id === "strategic-resources") renderResources();
+    else if (id === "units") renderUnits();
+    else if (id === "production") renderProduction();
+    else if (id === "improvements") renderImprovements();
+    else render();
   });
 }
 
 const num = { num: true }, n = { num: true, sum: true };
 const tint = (v, color) => `<span style="color:var(--${color})">${fmt(v)}</span>`;
-const yld = (k, color, blankZero) => [k, k[0].toUpperCase() + k.slice(1, 4), { ...n, html: r => blankZero && !r[k] ? "" : tint(r[k], color) }];
+const yieldNames = { food: "Food", production: "Prod", gold: "Gold", science: "Sci", culture: "Cul", faith: "Faith" };
+const yld = (k, color, blankZero) => [k, yieldNames[k] || (k[0].toUpperCase() + k.slice(1, 4)), { ...n, html: r => blankZero && !r[k] ? "" : tint(r[k], color) }];
 const plot = ["x", "Plot", { num: true, html: r => `${r.x},${r.y}` }];
-const improvement = ["improvement", "Improvement", { html: r => `${esc(r.improvement) || '<span class="muted">none</span>'}${r.pillaged ? ' <span class="neg">pillaged</span>' : ""}` }];
-const worked = ["worked", "Worked", { html: r => r.worked ? "●" : '<span class="muted">no</span>' }];
+const improvement = ["improvement", "Improvement", { html: r => `${esc(r.improvement) || '<span class="muted">none</span>'}${r.pillaged ? ' <span class="chip chip-neg">pillaged</span>' : ""}` }];
+const worked = ["worked", "Worked", { html: r => r.worked ? '<span class="chip chip-pos">●</span>' : '<span class="muted">no</span>' }];
 
 let data = null, okAt = 0, lastText = "";
 
@@ -139,39 +865,109 @@ function render() {
     [s.cities, "cities"], [s.units, "units"], [s.tiles, "tiles"],
   ].map(([v, l]) => `<div class="kpi"><b>${v}</b><span>${l}</span></div>`).join("");
 
-  const name = r => `${esc(r.name)}${r.capital ? ' <span class="chip">capital</span>' : ""}`;
+  renderCities();
+  renderProduction();
+  renderImprovements();
+  renderGreatPeople();
+  renderResources();
+  renderGold(s);
+  renderUnits();
+  renderWonders();
+  renderTiles();
+}
+
+function renderCities() {
+  if (!data) return;
+  const q = ($("city-q")?.value || "").toLowerCase().trim();
+  const cities = data.cities.filter(r => !q || r.name.toLowerCase().includes(q));
   $("n-cities").textContent = data.cities.length;
-  table("cities", data.cities, [
+  const name = r => `${esc(r.name)}${r.capital ? ' <span class="chip chip-gold">capital</span>' : ""}`;
+  table("cities", cities, [
     ["name", "City", { html: name }], ["pop", "Pop", n],
     yld("food", "food"), yld("production", "prod"), yld("gold", "gold"), yld("science", "sci"), yld("culture", "cul"), yld("faith", "faith"),
-    ["growth_turns", "Grows in", num],
-    ["housing", "Housing", { num: true, html: r => `<span class="${r.pop >= r.housing ? "neg" : ""}">${fmt(r.pop)}/${fmt(r.housing)}</span>` }],
-    ["amenities", "Amenities", { num: true, html: r => `<span class="${r.amenities < r.amenities_needed ? "neg" : ""}">${r.amenities}/${r.amenities_needed}</span>` }],
+    ["growth_turns", "Grows in", { num: true, html: r => r.growth_turns > 0 ? `${r.growth_turns}` : '<span class="muted">0</span>' }],
+    ["housing", "Housing", { num: true, html: r => `<span class="${r.pop >= r.housing ? "neg font-bold" : r.pop >= r.housing - 1 ? "warn" : ""}">${fmt(r.pop)}/${fmt(r.housing)}</span>` }],
+    ["amenities", "Amenities", { num: true, html: r => {
+      const net = r.amenities - r.amenities_needed;
+      const netStr = net > 0 ? ` (+${net})` : net < 0 ? ` (${net})` : "";
+      return `<span class="${r.amenities < r.amenities_needed ? "neg font-bold" : net > 0 ? "pos" : ""}">${r.amenities}/${r.amenities_needed}${netStr}</span>`;
+    } }],
     ["districts", "Districts", n], ["tiles", "Tiles", n],
-  ], true);
+  ], true, "No cities found.");
+}
 
+function renderProduction() {
+  if (!data) return;
+  const kindFilter = $("prod-kind")?.value || "";
+  let prods = data.production.map(r => ({ ...r, pct: r.cost ? r.progress / r.cost : 0 }));
+  if (kindFilter === "idle") {
+    prods = prods.filter(r => !r.kind || r.item === "Nothing");
+  } else if (kindFilter) {
+    prods = prods.filter(r => r.kind?.toLowerCase() === kindFilter);
+  }
   $("n-production").textContent = data.production.filter(r => r.kind).length + " active";
-  table("production", data.production.map(r => ({ ...r, pct: r.cost ? r.progress / r.cost : 0 })), [
+  table("production", prods, [
     ["city", "City"],
-    ["item", "Item", { html: r => `${esc(r.item)} <span class="muted">${esc(r.kind)}</span>` }],
-    ["pct", "Progress", { num: true, html: r => `<div class="bar"><i style="width:${(r.pct * 100).toFixed(1)}%"></i><em>${fmt(r.progress)} / ${fmt(r.cost)}</em></div>` }],
-    ["per_turn", "Prod/t", n], ["turns", "Turns", num], ["queued", "Queue", num],
-  ], true);
+    ["item", "Item", { html: r => {
+      if (!r.kind || r.item === "Nothing") {
+        return `Nothing <span class="muted">idle</span>`;
+      }
+      return `${esc(r.item)} <span class="chip chip-${esc(r.kind)}">${esc(r.kind)}</span>`;
+    } }],
+    ["pct", "Progress", { num: true, html: r => `<div class="bar bar-${esc(r.kind || '')}"><i style="width:${Math.min(100, r.pct * 100).toFixed(1)}%"></i><em>${fmt(r.progress)} / ${fmt(r.cost)}</em></div>` }],
+    ["per_turn", "Prod/t", n],
+    ["turns", "Turns", { num: true, html: r => r.turns > 0 ? r.turns : 0 }],
+    ["queued", "Queue", num],
+  ], true, "No production matches filter.");
+}
 
-  const improvements = data.improvements || [], gp = data.great_people || [];
+function renderImprovements() {
+  if (!data) return;
+  const improvements = data.improvements || [];
+  const filter = $("imp-filter")?.value || "";
+  const filtered = improvements.filter(r => {
+    if (filter === "worked") return r.worked;
+    if (filter === "unworked") return !r.worked;
+    if (filter === "pillaged") return r.pillaged;
+    return true;
+  });
   $("n-improvements").textContent = `${improvements.length} owned · ${improvements.filter(r => r.worked).length} worked`;
-  table("improvements", improvements, [
+  table("improvements", filtered, [
     ["city", "City"], improvement, ["resource", "Resource"], plot, worked,
     ["production", "Tile prod", { ...n, html: r => tint(r.production, "prod") }],
   ], true, "No owned mines or quarries.");
+}
 
+function renderGreatPeople() {
+  if (!data) return;
+  const gp = data.great_people || [];
   $("n-great-people").textContent = `${fmt(Math.round(gp.reduce((a, r) => a + r.per_turn, 0) * 10) / 10)}/turn`;
   table("great-people", gp, [
     ["name", "Class"], ["points", "Current points", n], ["per_turn", "Points/t", { ...n, html: r => tint(r.per_turn, "cul") }],
   ], true, "No Great Person classes available.");
+}
 
-  renderResources();
+function renderResources() {
+  if (!data) return;
+  const all = data.strategic_resources || [];
+  const owner = $("resource-owner").value;
+  const q = ($("resource-q")?.value || "").toLowerCase().trim();
+  const rows = all.filter(r => {
+    if (owner === "owned" && !r.mine) return false;
+    if (owner === "unclaimed" && r.owner) return false;
+    if (owner === "other" && (r.mine || !r.owner)) return false;
+    if (q && !r.name.toLowerCase().includes(q)) return false;
+    return true;
+  });
+  $("n-strategic-resources").textContent = `${all.filter(r => r.mine).length} owned · ${all.length} discovered`;
+  table("strategic-resources", rows, [
+    ["name", "Resource"],
+    ["owner", "Owner", { html: r => r.mine ? '<span class="chip chip-gold">ours</span>' : esc(r.owner) || '<span class="muted">unclaimed</span>' }],
+    ["city", "City"], plot, ["quantity", "Quantity", num], improvement,
+  ], false, all.length ? "No deposits match this ownership filter." : "No strategic resource deposits discovered.");
+}
 
+function renderGold(s) {
   const exp = data.expenses.filter(r => r.gold);
   $("n-gold").innerHTML = `${fmt(s.income)} in · ${fmt(s.expenses)} out · ${signed(s.gold_net)}/turn`;
   table("expenses", exp, [["category", "Maintenance"], ["gold", "Gold/t", n]], true);
@@ -184,43 +980,54 @@ function render() {
   const spends = L.filter(r => r.delta < 0), spent = spends.reduce((a, r) => a - r.delta, 0);
   $("ledger-note").textContent = (L.length ? `Logged since turn ${L[0].since}: ${fmt(Math.round(spent))} gold spent in ${spends.length} transactions. ` : "No gold changes logged yet. ") +
     "Civ VI keeps no history, so this log starts the first time Vizier reads this game session.";
+}
 
+function renderUnits() {
+  if (!data) return;
+  const q = ($("unit-q")?.value || "").toLowerCase().trim();
+  const f = $("unit-filter")?.value || "";
+  const units = (data.units || []).filter(u => {
+    if (q && ![u.name, u.class, u.activity, `${u.x},${u.y}`].join(" ").toLowerCase().includes(q)) return false;
+    if (f === "ready" && u.moves <= 0) return false;
+    if (f === "damaged" && u.hp >= u.max_hp) return false;
+    if (f === "military" && !u.combat && !u.ranged) return false;
+    if (f === "civilian" && (u.combat || u.ranged)) return false;
+    return true;
+  });
   $("n-units").textContent = data.units.length;
-  table("units", data.units, [
-    ["name", "Unit"], ["class", "Class", { html: r => `<span class="muted">${esc(r.class.toLowerCase().replace(/_/g, " "))}</span>` }],
-    ["hp", "HP", { num: true, html: r => `<span class="${r.hp < r.max_hp ? "neg" : ""}">${r.hp}</span>` }],
-    ["moves", "Moves", { num: true, html: r => `${r.moves}/${r.max_moves}` }],
+  table("units", units, [
+    ["name", "Unit"],
+    ["class", "Class", { html: r => `<span class="muted">${esc(r.class.toLowerCase().replace(/_/g, " "))}</span>` }],
+    ["hp", "HP", { num: true, html: r => {
+      const pct = r.max_hp ? (r.hp / r.max_hp) : 1;
+      const col = pct <= 0.4 ? "var(--bad)" : pct < 1 ? "var(--warn)" : "var(--good)";
+      return `<div class="hp-meter"><div class="hp-track"><div class="hp-fill" style="width:${Math.round(pct * 100)}%;background:${col}"></div></div><span class="${r.hp < r.max_hp ? "neg font-bold" : ""}">${r.hp}</span></div>`;
+    } }],
+    ["moves", "Moves", { num: true, html: r => `<span class="${r.moves > 0 ? "pos font-bold" : "muted"}">${r.moves}/${r.max_moves}</span>` }],
     ["combat", "Str", { num: true, html: r => r.ranged ? `${r.combat}/${r.ranged}` : (r.combat || "") }],
     ["level", "Lvl", num], ["charges", "Charges", { num: true, html: r => r.charges || "" }],
     ["maintenance", "Gold/t", n],
-    ["activity", "Activity", { html: r => `<span class="muted">${esc(r.activity.toLowerCase())}</span>` }],
+    ["activity", "Activity", { html: r => {
+      const a = (r.activity || "").toLowerCase();
+      const chipType = a === "sleep" ? "chip-dim" : a === "fortify" ? "chip-gold" : a === "heal" ? "chip-warn" : "";
+      return a ? `<span class="chip ${chipType}">${esc(a)}</span>` : '<span class="muted">—</span>';
+    } }],
     plot,
-  ], true);
+  ], true, "No units match filter.");
+}
 
+function renderWonders() {
+  if (!data) return;
   const w = Object.values(data.wonders.reduce((m, r) => {
     const e = m[r.type] ||= { name: r.name, owner: r.owner, mine: r.mine, tiles: 0, x: r.x, y: r.y };
     e.tiles++; e.mine ||= r.mine; return m;
   }, {}));
   $("n-wonders").textContent = w.length;
   table("wonders", w, [
-    ["name", "Wonder", { html: r => `${esc(r.name)}${r.mine ? ' <span class="chip">ours</span>' : ""}` }],
+    ["name", "Wonder", { html: r => `${esc(r.name)}${r.mine ? ' <span class="chip chip-gold">ours</span>' : ""}` }],
     ["owner", "Owner", { html: r => r.owner ? esc(r.owner) : '<span class="muted">unclaimed</span>' }],
     ["tiles", "Tiles seen", num], plot,
   ]);
-
-  renderTiles();
-}
-
-function renderResources() {
-  if (!data) return;
-  const all = data.strategic_resources || [], owner = $("resource-owner").value;
-  const rows = all.filter(r => !owner || (owner === "owned" ? r.mine : owner === "unclaimed" ? !r.owner : !r.mine && !!r.owner));
-  $("n-strategic-resources").textContent = `${all.filter(r => r.mine).length} owned · ${all.length} discovered`;
-  table("strategic-resources", rows, [
-    ["name", "Resource"],
-    ["owner", "Owner", { html: r => r.mine ? '<span class="chip">ours</span>' : esc(r.owner) || '<span class="muted">unclaimed</span>' }],
-    ["city", "City"], plot, ["quantity", "Quantity", num], improvement,
-  ], false, all.length ? "No deposits match this ownership filter." : "No strategic resource deposits discovered.");
 }
 
 // The tile filter re-renders only this table.
@@ -232,14 +1039,17 @@ function renderTiles() {
     sel.innerHTML = `<option value="">All cities</option>` + cities.map(c => `<option>${esc(c)}</option>`).join("");
     sel.value = v;
   }
-  const q = $("tile-q").value.toLowerCase();
+  const q = $("tile-q").value.toLowerCase().trim();
+  const hasFilter = sel.value || q;
+  $("btn-clear-tiles").style.display = hasFilter ? "inline-block" : "none";
+
   const tiles = data.tiles.filter(t => (!sel.value || t.city === sel.value) &&
     (!q || [t.terrain, t.feature, t.resource, t.improvement, t.district].join(" ").toLowerCase().includes(q)));
   $("n-tiles").textContent = tiles.length === data.tiles.length ? tiles.length : `${tiles.length} of ${data.tiles.length}`;
   table("tiles", tiles, [
     plot, ["city", "City"], ["terrain", "Terrain"], ["feature", "Feature"],
     ["resource", "Resource"], improvement,
-    ["district", "District"], ["worked", "Worked", { html: r => r.worked ? "●" : "" }],
+    ["district", "District"], ["worked", "Worked", { html: r => r.worked ? '<span class="chip chip-pos">●</span>' : "" }],
     yld("food", "food", true), yld("production", "prod", true), yld("gold", "gold", true),
     yld("science", "sci", true), yld("culture", "cul", true), yld("faith", "faith", true),
     ["appeal", "Appeal", num],
@@ -248,12 +1058,91 @@ function renderTiles() {
 
 $("tile-city").onchange = renderTiles;
 $("tile-q").oninput = renderTiles;
+$("btn-clear-tiles").onclick = () => {
+  $("tile-city").value = "";
+  $("tile-q").value = "";
+  renderTiles();
+};
+
 $("resource-owner").onchange = renderResources;
+$("resource-q").oninput = renderResources;
+$("city-q").oninput = renderCities;
+$("prod-kind").onchange = renderProduction;
+$("imp-filter").onchange = renderImprovements;
+$("unit-q").oninput = renderUnits;
+$("unit-filter").onchange = renderUnits;
+
+// Density toggle
+const applyDensity = compact => {
+  document.body.classList.toggle("compact", compact);
+  $("btn-density").textContent = compact ? "Relaxed" : "Compact";
+  localStorage.setItem("vizier-compact", compact ? "1" : "0");
+};
+$("btn-density").onclick = () => applyDensity(!document.body.classList.contains("compact"));
+if (localStorage.getItem("vizier-compact") === "1") applyDensity(true);
+
+// Theme toggle: cycle auto -> dark -> light
+const applyTheme = t => {
+  if (t === "auto") {
+    document.documentElement.removeAttribute("data-theme");
+  } else {
+    document.documentElement.setAttribute("data-theme", t);
+  }
+  $("btn-theme").textContent = t[0].toUpperCase() + t.slice(1);
+  localStorage.setItem("vizier-theme", t);
+};
+$("btn-theme").onclick = () => {
+  const cur = localStorage.getItem("vizier-theme") || "auto";
+  const next = cur === "auto" ? "dark" : cur === "dark" ? "light" : "auto";
+  applyTheme(next);
+};
+applyTheme(localStorage.getItem("vizier-theme") || "auto");
+
+// Shortcuts modal
+const toggleHelp = show => $("shortcuts-modal").classList.toggle("open", show);
+$("btn-help").onclick = () => toggleHelp(true);
+$("shortcuts-modal").onclick = e => {
+  if (e.target === $("shortcuts-modal")) toggleHelp(false);
+};
+
+// Keyboard navigation
+window.addEventListener("keydown", e => {
+  if (e.target.matches("input, select")) {
+    if (e.key === "Escape") {
+      e.target.value = "";
+      e.target.blur();
+      if (e.target.id === "tile-q") renderTiles();
+      if (e.target.id === "unit-q") renderUnits();
+      if (e.target.id === "city-q") renderCities();
+      if (e.target.id === "resource-q") renderResources();
+    }
+    return;
+  }
+  if (e.key === "r" || e.key === "R") {
+    poll();
+  } else if (e.key === "/") {
+    e.preventDefault();
+    $("tile-q").focus();
+  } else if (e.key === "u" || e.key === "U") {
+    e.preventDefault();
+    $("unit-q").focus();
+  } else if (e.key === "d" || e.key === "D") {
+    $("btn-theme").click();
+  } else if (e.key === "c" || e.key === "C") {
+    $("btn-density").click();
+  } else if (e.key === "?") {
+    toggleHelp(!$("shortcuts-modal").classList.contains("open"));
+  } else if (e.key === "Escape") {
+    toggleHelp(false);
+  }
+});
+
+$("btn-refresh").onclick = () => poll();
 
 let timer;
 async function poll() {
   clearTimeout(timer);
-  if (document.hidden) return;                    // resumed by visibilitychange
+  if (document.hidden) return; // resumed by visibilitychange
   try {
     const r = await fetch("data.json", { cache: "no-store" });
     const text = await r.text();
@@ -274,7 +1163,7 @@ document.addEventListener("visibilitychange", poll);
 setInterval(() => {
   const age = okAt ? Math.round((Date.now() - okAt) / 1000) : null;
   $("dot").classList.toggle("stale", age === null || age > 15);
-  $("age").textContent = age === null ? "no data" : `updated ${age}s ago · ${data.ms} ms read`;
+  $("age").textContent = age === null ? "no data" : `updated ${age}s ago · ${data?.ms || 0} ms read`;
 }, 1000);
 poll();
 </script>

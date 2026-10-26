@@ -3,6 +3,7 @@
   (:require [tuner :as t]
             [orders]
             [hud]
+            [diplomacy]
             [game :refer [with-game]]
             [clojure.string :as str]
             [clojure.walk :as walk]
@@ -55,7 +56,7 @@
               (try (m/tool-result (with-game #(run % (walk/keywordize-keys arguments))))
                    (catch Exception e (m/tool-error (str (ex-message e))))))})
 
-(def srv (server/server {:name "vizier" :version "0.1.0" :tools (mapv descriptor (concat tools orders/tools hud/tools))}))
+(def srv (server/server {:name "vizier" :version "0.1.0" :tools (mapv descriptor (concat tools orders/tools hud/tools diplomacy/tools))}))
 
 (defn -main [& _]
   (log "starting")

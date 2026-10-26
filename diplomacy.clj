@@ -1,6 +1,6 @@
 (ns diplomacy
   "Part 3: who the human has met, which leader is talking, and how to answer."
-  (:require [orders :refer [lua! P]] [clojure.string :as str]))
+  (:require [orders :refer [lua! P]] [clojure.string :as str] [tools.agents.schema :as schema]))
 
 (def view "/InGame/DiplomacyActionView")
 
@@ -44,7 +44,7 @@
 (def tools
   [{:name "diplomacy"
     :description "Every major civilization the human has met (id, leader, civ, war or peace, diplomatic state), then any open diplomacy session and what the leader on screen is saying, with the choices offered. A session that is open holds the engine, so answer it before end_turn."
-    :inputSchema {:type "object" :properties {}}
+    :inputSchema (schema/object)
     :run (fn [c _]
            (str/join "\n"
              (concat
@@ -52,10 +52,9 @@
                (let [s (sessions c)] (if (seq s) s ["no open session"])))))}
    {:name "diplomacy_respond"
     :description "Answer the leader on screen. response is POSITIVE (the friendly choice), NEGATIVE (decline), or EXIT (close the session). Returns what the screen shows afterwards; call again while the leader is still talking. When the only choice left is Goodbye, EXIT is the answer."
-    :inputSchema {:type "object"
-                  :properties {:player_id {:type "integer" :description "the other leader's player id, from diplomacy"}
-                               :response {:type "string" :enum ["POSITIVE" "NEGATIVE" "EXIT"]}}
-                  :required ["player_id" "response"]}
+    :inputSchema (schema/object {:player_id (schema/integer {"description" "the other leader's player id, from diplomacy"})
+                                 :response (schema/string {"enum" ["POSITIVE" "NEGATIVE" "EXIT"]})}
+                                [:player_id :response])
     :run (fn [c {:keys [player_id response]}]
            (lua! c "InGame" (str P "local sid = DiplomacyManager.FindOpenSessionID(p:GetID(), " player_id ") if not sid or sid < 0 then error('no open session with player " player_id "') end "
                                    (if (= response "EXIT")

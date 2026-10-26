@@ -7,7 +7,8 @@
             [cheshire.core :as json]
             [clojure.string :as str]
             [clojure.java.io :as io]
-            [org.httpkit.server :as http]))
+            [org.httpkit.server :as http]
+            [tools.agents.schema :as schema]))
 
 (def PORT (or (some-> (System/getenv "VIZIER_HUD_PORT") parse-long) 4330)) ; Civ itself listens on 4319
 (def URL (str "http://127.0.0.1:" PORT "/"))
@@ -150,7 +151,7 @@
     :description (str "Read-only empire tables for the local player, tab-separated with a header row. table is one of "
                       (str/join ", " (map name (keys columns)))
                       "; omit it for all. ledger logs gold changes only from the first read of this game session on. The same data is live at " URL)
-    :inputSchema {:type "object" :properties {:table {:type "string" :enum (mapv name (keys columns))}}}
+    :inputSchema (schema/object {:table (schema/string {"enum" (mapv name (keys columns))})})
     :run (fn [c {:keys [table]}]
            (let [s (snapshot c)]
              (str/join "\n\n" (for [k (if table [(keyword table)] (keys columns))] (str "## " (name k) "\n" (tsv k (s k)))))))}])

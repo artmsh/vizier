@@ -62,7 +62,7 @@
     (let [m (recv! c)]
       (if (= (:tag m) tag)
         m
-        (do (swap! (:stray c) conj [(:tag m) (first (fields (:raw m)))]) (recur))))))
+        (do (swap! (:stray c) conj [(:tag m) (str/join " " (fields (:raw m)))]) (recur))))))
 
 (defn states!
   "Ask for the Lua states. Returns {name index}. Indices shift as screens load, so ask every time."
@@ -93,8 +93,11 @@
         (let [{:keys [tag raw]} (recv! c)]
           (cond
             (= tag TAG_OUTPUT)                                ; "O\0<state>: <text>\0"
-            (let [text (second (fields raw))]
-              (recur (conj out (subs text (+ 2 (.indexOf ^String text ": "))))))
+            (let [text (second (fields raw))
+                  cut  (.indexOf ^String text ": ")]
+              (if (= (subs text 0 (max cut 0)) state)         ; another state's print() lands here too
+                (recur (conj out (subs text (+ 2 cut))))
+                (do (swap! (:stray c) conj [tag text]) (recur out))))
             (= tag TAG_COMMAND)                               ; "\0" on success, "ERR:...\0" on failure
             (let [msg (String. raw 0 (max 0 (dec (count raw))) "UTF-8")]
               (if (str/starts-with? msg "ERR:") {:out out :error (subs msg 4)} {:out out}))

@@ -84,7 +84,10 @@
   [c state code]
   (locking c
     (let [idx (or (get (states! c) state)
-                  (throw (ex-info (str "no Lua state " state) {:state state :states (keys (states! c))})))]
+                  (let [port (.getPort ^Socket (:socket c)) known (keys (states! c))]
+                    (throw (ex-info (str "no Lua state " state " on port " port
+                                         (if known (str " (have: " (str/join ", " known) ")") " (the game lists no states there)"))
+                                    {:state state :port port :states known}))))]
       (send! c TAG_COMMAND (str "CMD:" idx ":" code))
       (loop [out []]
         (let [{:keys [tag raw]} (recv! c)]

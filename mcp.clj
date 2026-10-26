@@ -1,13 +1,14 @@
 (ns mcp
-  "vizier as an MCP server over stdio: three tools, one JSON object per line."
+  "vizier as an MCP server over stdio. tools.agents.mcp speaks the protocol; this file is the tools."
   (:require [tuner :as t]
             [orders]
             [hud]
             [game :refer [with-game]]
-            [cheshire.core :as json]
-            [clojure.string :as str]))
-
-(def PROTOCOL "2025-06-18")
+            [clojure.string :as str]
+            [clojure.walk :as walk]
+            [tools.agents.mcp :as m]
+            [tools.agents.mcp.server :as server]
+            [tools.agents.mcp.stdio :as stdio]))
 
 (defn log [& xs] (binding [*out* *err*] (apply println "vizier:" xs)))
 
@@ -49,37 +50,23 @@
 (def all-tools
   (into tools (map (fn [tool] (update tool :run (fn [run] (fn [args] (with-game #(run % args))))))) (concat orders/tools hud/tools)))
 
-(def tool-by-name (into {} (map (juxt :name identity)) all-tools))
+(defn descriptor
+  "A vizier tool as tools.agents.mcp registers one: the schema string-keyed, and a handler
+   that hands :run keyword arguments and turns its exception into an isError result in its own words."
+  [{:keys [name description inputSchema run]}]
+  {:name name
+   :description description
+   :input-schema (walk/stringify-keys inputSchema)
+   :handler (fn [_ctx arguments]
+              (try (m/tool-result (run (walk/keywordize-keys arguments)))
+                   (catch Exception e (m/tool-error (str (ex-message e))))))})
 
-(defn result [id r] {:jsonrpc "2.0" :id id :result r})
-(defn rpc-error [id code msg] {:jsonrpc "2.0" :id id :error {:code code :message msg}})
-(defn text [s] {:content [{:type "text" :text s}]})
-
-(defn handle [{:keys [id method params]}]
-  (case method
-    "initialize" (result id {:protocolVersion PROTOCOL
-                             :capabilities {:tools {}}
-                             :serverInfo {:name "vizier" :version "0.1.0"}})
-    "notifications/initialized" nil
-    "ping"       (result id {})
-    "tools/list" (result id {:tools (mapv #(dissoc % :run) all-tools)})
-    "tools/call" (let [{:keys [name arguments]} params]
-                   (if-let [tool (tool-by-name name)]
-                     (try (result id (text ((:run tool) arguments)))
-                          (catch Exception e
-                            (result id (assoc (text (str (.getMessage e))) :isError true))))
-                     (rpc-error id -32602 (str "Unknown tool: " name))))
-    (when id (rpc-error id -32601 (str "Method not found: " method)))))
+(def srv (server/server {:name "vizier" :version "0.1.0" :tools (mapv descriptor all-tools)}))
 
 (defn -main [& _]
   (log "starting")
   (try (log "HUD at" (hud/serve! with-game))
        (catch Exception e (log "HUD not started:" (.getMessage e))))
-  (doseq [line (line-seq (java.io.BufferedReader. *in*))
-          :when (not (str/blank? line))]
-    (let [msg (json/parse-string line true)]
-      (when-let [reply (handle msg)]
-        (println (json/generate-string reply))
-        (flush))))
+  (stdio/serve! srv {:legacy-handshake? true})
   ;; The HUD's server threads would outlive stdin and keep the game's only tuner socket.
   (System/exit 0))

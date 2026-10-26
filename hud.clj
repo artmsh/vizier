@@ -8,7 +8,7 @@
             [clojure.java.io :as io]
             [org.httpkit.server :as http]))
 
-(def PORT (or (some-> (System/getenv "VIZIER_HUD_PORT") parse-long) 4319))
+(def PORT (or (some-> (System/getenv "VIZIER_HUD_PORT") parse-long) 4330)) ; Civ itself listens on 4319
 
 (def P "local me = Game.GetLocalPlayer() local p = Players[me]
   local function nm(t, i) local r = i ~= nil and i >= 0 and t[i] return r and Locale.Lookup(r.Name) or '' end

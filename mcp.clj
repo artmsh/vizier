@@ -4,6 +4,7 @@
             [orders]
             [hud]
             [diplomacy]
+            [mappins]
             [game :refer [with-game]]
             [clojure.string :as str]
             [clojure.walk :as walk]
@@ -56,7 +57,7 @@
               (try (m/tool-result (with-game #(run % (walk/keywordize-keys arguments))))
                    (catch Exception e (m/tool-error (str (ex-message e))))))})
 
-(def all-tools (concat tools orders/tools diplomacy/tools hud/tools))
+(def all-tools (concat tools orders/tools diplomacy/tools mappins/tools hud/tools))
 
 (def srv (server/server {:name "vizier" :version "0.1.0" :tools (mapv descriptor all-tools)}))
 

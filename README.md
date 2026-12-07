@@ -21,4 +21,6 @@ lightpanda fetch http://127.0.0.1:4331/ --with-frames \
   --dump-selector '#hud-test-result' --dump html
 ```
 
+## License
 
+Apache-2.0, see [LICENSE](LICENSE).
